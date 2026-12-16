@@ -102,8 +102,9 @@ public final class Config {
 
     public record Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
                            int chargeTickInterval, boolean doItemCombination, boolean doBuoyancy,
-                           boolean allowPersonalPickupModes) {
-        public static final Gameplay DEFAULT = new Gameplay(1, true, true, 5, true, true, true);
+                           boolean allowPersonalPickupModes, boolean enableEntityInteractions,
+                           boolean enableProjectileInteractions) {
+        public static final Gameplay DEFAULT = new Gameplay(1, true, true, 5, true, true, true, true, true);
 
         public Gameplay {
             normalDropStrength = Float.isFinite(normalDropStrength)
@@ -123,7 +124,9 @@ public final class Config {
                     Math.round(readNumber(config, "chargeTickInterval", 5)),
                     readBoolean(config, "doItemCombination", true),
                     readBoolean(config, "doBuoyancy", true),
-                    readBoolean(config, "allowPersonalPickupModes", true));
+                    readBoolean(config, "allowPersonalPickupModes", true),
+                    readBoolean(config, "enableEntityInteractions", true),
+                    readBoolean(config, "enableProjectileInteractions", true));
         }
 
         private void write(JsonObject config) {
@@ -134,6 +137,8 @@ public final class Config {
             config.addProperty("doItemCombination", doItemCombination);
             config.addProperty("doBuoyancy", doBuoyancy);
             config.addProperty("allowPersonalPickupModes", allowPersonalPickupModes);
+            config.addProperty("enableEntityInteractions", enableEntityInteractions);
+            config.addProperty("enableProjectileInteractions", enableProjectileInteractions);
         }
     }
 }

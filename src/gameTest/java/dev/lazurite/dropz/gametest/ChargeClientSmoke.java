@@ -37,6 +37,7 @@ final class ChargeClientSmoke {
     private int maximumTicks;
     private int normalHoldTicks;
     private int releasedTicks;
+    private int chargeTicks;
 
     boolean tick(Minecraft client) {
         if (DropzNetwork.serverRules() == null) {
@@ -58,10 +59,14 @@ final class ChargeClientSmoke {
             player.getInventory().selected = 0;
             step++;
         } else if (step == 1 && player.getMainHandItem().is(Items.CLAY_BALL)) {
+            client.setWindowActive(true);
             client.options.keyShift.setDown(true);
             client.options.keyDrop.setDown(true);
             KeyMapping.click(client.options.keyDrop.getKey());
             step++;
+        } else if (step == 2 && ++chargeTicks > 100) {
+            throw new IllegalStateException("Charge stalled at " + ClientThrowing.level() + " with focus=" + client.isWindowActive()
+                    + ", sneak=" + player.isShiftKeyDown() + ", levels=" + renderedLevels + ", sounds=" + observedPitches);
         } else if (step == 2 && ClientThrowing.level() == ThrowStrength.LEVELS && ++maximumTicks >= 12) {
             var pitches = List.copyOf(observedPitches);
             if (player.getMainHandItem().getCount() != 5 || pitches.size() != 5

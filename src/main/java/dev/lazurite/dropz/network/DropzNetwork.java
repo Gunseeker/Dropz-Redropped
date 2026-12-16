@@ -146,7 +146,7 @@ public final class DropzNetwork {
     }
 
     public record Rules(Config.Gameplay settings) implements CustomPacketPayload {
-        public static final Type<Rules> TYPE = new Type<>(id("gameplay_rules"));
+        public static final Type<Rules> TYPE = new Type<>(id("gameplay_rules_v2"));
         public static final StreamCodec<FriendlyByteBuf, Rules> CODEC = StreamCodec.of(
                 (buf, payload) -> {
                     var settings = payload.settings();
@@ -157,9 +157,11 @@ public final class DropzNetwork {
                     buf.writeBoolean(settings.doItemCombination());
                     buf.writeBoolean(settings.doBuoyancy());
                     buf.writeBoolean(settings.allowPersonalPickupModes());
+                    buf.writeBoolean(settings.enableEntityInteractions());
+                    buf.writeBoolean(settings.enableProjectileInteractions());
                 },
                 buf -> new Rules(new Config.Gameplay(buf.readFloat(), buf.readBoolean(), buf.readBoolean(), buf.readVarInt(),
-                        buf.readBoolean(), buf.readBoolean(), buf.readBoolean())));
+                        buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean())));
 
         @Override
         public Type<Rules> type() {

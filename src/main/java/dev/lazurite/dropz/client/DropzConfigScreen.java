@@ -185,7 +185,8 @@ public final class DropzConfigScreen extends Screen {
 
     private void save() {
         if (editGameplay && !Config.save(new Config.Gameplay(normalStrength, sneakingThrows, chargedThrowing, chargeInterval,
-                mergeItems, buoyancy, allowPersonalPickup))) {
+                mergeItems, buoyancy, allowPersonalPickup, Config.gameplay().enableEntityInteractions(),
+                Config.gameplay().enableProjectileInteractions()))) {
             saveFailed = true;
             return;
         }

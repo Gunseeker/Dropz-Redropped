@@ -41,6 +41,11 @@ public final class Dropz {
         }
     }
 
+    public static Config.Gameplay rules(Level level) {
+        var server = level.isClientSide() ? DropzNetwork.serverRules() : null;
+        return server == null ? Config.gameplay() : server;
+    }
+
     public static boolean isEnabled(Level level) {
         return !level.isClientSide() || clientEnabled.getAsBoolean();
     }

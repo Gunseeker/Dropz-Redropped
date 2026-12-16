@@ -2,11 +2,9 @@ package dev.lazurite.dropz.mixin.common;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.math.Vector3f;
 import dev.lazurite.dropz.Dropz;
-import dev.lazurite.dropz.network.DropzNetwork;
 import dev.lazurite.dropz.physics.ShapeGenerator;
 import dev.lazurite.dropz.pickup.ServerPickup;
 import net.minecraft.world.entity.player.Player;
-import dev.lazurite.dropz.util.Config;
 import dev.lazurite.dropz.util.ItemStorage;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
 import dev.lazurite.rayon.api.model.ModelPattern;
@@ -49,7 +47,13 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
 
     @Override
     public boolean skipVanillaEntityCollisions() {
-        return true;
+        if (!Dropz.rules(level()).enableEntityInteractions()) {
+            return true;
+        }
+        // Normal and charged drops start inside the thrower's hitbox.
+        // Let them leave that hitbox before enabling world entity contacts.
+        var item = (ItemEntity) (Object) this;
+        return tickCount < 5 && (level().isClientSide() || item.getOwner() != null);
     }
 
     @Override
@@ -85,8 +89,7 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
 
     @Unique
     private boolean dropz$buoyancyEnabled() {
-        var rules = level().isClientSide() ? DropzNetwork.serverRules() : null;
-        return (rules == null ? Config.gameplay() : rules).doBuoyancy();
+        return Dropz.rules(level()).doBuoyancy();
     }
 
     @Override

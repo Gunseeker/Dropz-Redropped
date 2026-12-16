@@ -681,7 +681,8 @@ public final class DropzGameTests {
 
         var host = dev.lazurite.dropz.util.Config.gameplay();
         var restricted = new dev.lazurite.dropz.util.Config.Gameplay(host.normalDropStrength(), host.enableSneakingThrows(),
-                host.enableChargedThrowing(), host.chargeTickInterval(), host.doItemCombination(), host.doBuoyancy(), false);
+                host.enableChargedThrowing(), host.chargeTickInterval(), host.doItemCombination(), host.doBuoyancy(), false,
+                host.enableEntityInteractions(), host.enableProjectileInteractions());
         var world = helper.getLevel();
         var player = new net.neoforged.neoforge.common.util.FakePlayer(world,
                 new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzRulesTest"));
@@ -898,6 +899,164 @@ public final class DropzGameTests {
                     }
                 })
                 .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 1500)
+    public static void playersMobsAndVehiclesDisplaceItemsAndMobsCarryThem(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var floor = new BlockPos(147, 123, 147);
+        var chunk = new ChunkPos(floor);
+        boolean ticket = world.setChunkForced(chunk.x, chunk.z, true);
+        for (int x = -2; x <= 7; x++) {
+            for (int z = -1; z <= 11; z++) {
+                world.setBlockAndUpdate(floor.offset(x, 0, z), Blocks.STONE.defaultBlockState());
+            }
+        }
+        var fixtureTag = "dropz_entity_proxy_fixture";
+        world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new AABB(floor).inflate(13),
+                e -> e.getTags().contains(fixtureTag)).forEach(net.minecraft.world.entity.Entity::discard);
+        var player = new net.neoforged.neoforge.common.util.FakePlayer(world,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzPusher"));
+        ServerPickup.setPreference(player, PickupMode.USE);
+        var pig = net.minecraft.world.entity.EntityType.PIG.create(world);
+        var boat = net.minecraft.world.entity.EntityType.BOAT.create(world);
+        var cart = net.minecraft.world.entity.EntityType.MINECART.create(world);
+        var carrier = net.minecraft.world.entity.EntityType.SHEEP.create(world);
+        var pushers = java.util.List.of(player, pig, boat, cart);
+        var items = new java.util.ArrayList<ItemEntity>();
+        for (int index = 0; index < pushers.size(); index++) {
+            var entity = pushers.get(index);
+            entity.setNoGravity(true);
+            if (entity instanceof net.minecraft.world.entity.Mob mob) {
+                mob.setNoAi(true);
+            }
+            entity.setPos(floor.getX() + 0.5, floor.getY() + 1, floor.getZ() + 0.5 + index * 2);
+            if (entity == player) {
+                world.addNewPlayer(player);
+            } else {
+                entity.addTag(fixtureTag);
+                helper.assertTrue(world.addFreshEntity(entity), "Could not spawn a pusher");
+            }
+            var item = spawnAt(helper, floor.offset(2, 1, index * 2), new ItemStack(Items.DIAMOND, index + 1), 0.18);
+            item.addTag(fixtureTag);
+            items.add(item);
+        }
+        carrier.addTag(fixtureTag);
+        carrier.setNoAi(true);
+        carrier.setNoGravity(true);
+        carrier.setPos(floor.getX() + 0.5, floor.getY() + 1, floor.getZ() + 9.5);
+        helper.assertTrue(world.addFreshEntity(carrier), "Could not spawn the carrier");
+        double platformY = carrier.getBoundingBox().maxY;
+        var riding = new ItemEntity(world, carrier.getX(), platformY + 0.135, carrier.getZ(), new ItemStack(Items.OAK_PLANKS), 0, 0, 0);
+        riding.setNeverPickUp();
+        riding.addTag(fixtureTag);
+        helper.assertTrue(world.addFreshEntity(riding), "Could not spawn the item on a mob");
+        double ridingX = riding.getX();
+        double itemX = items.getFirst().getX();
+        double initialPusherX = player.getX();
+
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    for (var item : items) {
+                        var body = EntityPhysicsElement.get(item).getRigidBody();
+                        helper.assertTrue(body.isInWorld() && !body.isActive(), "Pusher fixture must settle before contact");
+                    }
+                    var rideBody = EntityPhysicsElement.get(riding).getRigidBody();
+                    helper.assertTrue(rideBody.isInWorld() && rideBody.getLinearVelocity(new Vector3f()).length() < 0.08f,
+                            "Carried stack did not settle before its support started moving");
+                    helper.assertTrue(riding.getY() >= platformY && riding.getY() < platformY + 0.27,
+                            "Mob box did not support the item: " + riding.position() + " vs " + platformY);
+                })
+                .thenExecuteFor(53, () -> {
+                    for (var entity : pushers) {
+                        double x = Math.min(initialPusherX + 2.4, entity.getX() + 0.05);
+                        entity.setPos(x, entity.getY(), entity.getZ());
+                    }
+                    carrier.setPos(Math.min(ridingX + 0.62, carrier.getX() + 0.02), carrier.getY(), carrier.getZ());
+                })
+                .thenWaitUntil(() -> {
+                    for (int index = 0; index < pushers.size(); index++) {
+                        var item = items.get(index);
+                        helper.assertTrue(item.getX() > itemX + 0.22, pushers.get(index).getType()
+                                + " did not push its sleeping item: " + item.position());
+                        helper.assertValueEqual(item.getItem().getCount(), index + 1, "Pushing conserved the stack");
+                    }
+                    helper.assertTrue(riding.getX() > ridingX + 0.18 && riding.getY() >= platformY - 0.05
+                                    && Math.abs(riding.getX() - carrier.getX()) < 0.43,
+                            "Moving sheep did not carry a resting item: " + riding.position());
+                    helper.assertTrue(player.getInventory().countItem(Items.DIAMOND) == 0 && player.getX() > initialPusherX + 2.3,
+                            "Use-mode contact interfered with player movement or collected the stack");
+                })
+                .thenExecute(() -> {
+                    items.forEach(ItemEntity::discard);
+                    riding.discard();
+                    carrier.discard();
+                    for (var pusher : pushers) {
+                        if (pusher != player) {
+                            pusher.discard();
+                        }
+                    }
+                    world.removePlayerImmediately(player, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+                    NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
+                    if (ticket) {
+                        world.setChunkForced(chunk.x, chunk.z, false);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 1600)
+    public static void boundsProxyCountWithManyDropsAndMobs(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var floor = new BlockPos(180, 101, 183);
+        var chunk = new ChunkPos(floor);
+        boolean ticket = world.setChunkForced(chunk.x, chunk.z, true);
+        // Keep the entire fixture in one ticking chunk. The four far mobs are
+        // loaded above it but must never get proxies.
+        var drops = new java.util.ArrayList<ItemEntity>();
+        var mobs = new java.util.ArrayList<net.minecraft.world.entity.Mob>();
+        var tag = "dropz_many_drop_fixture";
+        world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new AABB(floor).inflate(20),
+                entity -> entity.getTags().contains(tag)).forEach(net.minecraft.world.entity.Entity::discard);
+        for (int x = 0; x < 8; x++) {
+            for (int z = 0; z < 12; z++) {
+                var pos = floor.offset(x, 0, z - 6);
+                world.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+                var stack = new ItemStack(Items.CLAY_BALL);
+                stack.set(DataComponents.CUSTOM_NAME, Component.literal(x + "," + z));
+                var item = spawnAt(helper, pos.above(), stack, 0.23);
+                item.addTag(tag);
+                drops.add(item);
+            }
+        }
+        for (int index = 0; index < 12; index++) {
+            var mob = net.minecraft.world.entity.EntityType.PIG.create(world);
+            mob.setNoGravity(true);
+            mob.setNoAi(true);
+            mob.addTag(tag);
+            mob.setPos(floor.getX() + 0.5 + (index % 4) * 2, floor.getY() + (index < 8 ? 1 : 13),
+                    floor.getZ() + (index % 8 >= 4 ? 4.5 : -3.5));
+            helper.assertTrue(world.addFreshEntity(mob), "Could not spawn a benchmark mob");
+            mobs.add(mob);
+        }
+        var space = EntityPhysicsElement.get(drops.getFirst()).getRigidBody().getSpace();
+        helper.startSequence().thenWaitUntil(() -> {
+            long simulated = drops.stream().filter(item -> EntityPhysicsElement.get(item).getRigidBody().isInWorld()).count();
+            helper.assertValueEqual(simulated, 96L, "Bulk item count");
+            long proxies = space.getRigidBodyList().stream().filter(com.jme3.bullet.objects.PhysicsRigidBody::isKinematic)
+                    .filter(body -> {
+                        var at = body.getPhysicsLocation(new Vector3f());
+                        return Math.abs(at.x - floor.getX()) < 10 && Math.abs(at.z - floor.getZ()) < 10;
+                    }).count();
+            helper.assertValueEqual(proxies, 8L, "One proxy per nearby mob and zero for distant mobs");
+        }).thenExecute(() -> {
+            dev.lazurite.dropz.Dropz.LOGGER.info("DROPZ PROXY LOAD: 96 drops, 12 loaded mobs, 8 nearby kinematic proxies");
+            drops.forEach(ItemEntity::discard);
+            mobs.forEach(net.minecraft.world.entity.Entity::discard);
+            if (ticket) {
+                world.setChunkForced(chunk.x, chunk.z, false);
+            }
+        }).thenSucceed();
     }
 
     private static String describeMotion(EntityRigidBody body) {
