@@ -123,7 +123,7 @@ public final class ClientThrowing {
 
     private static boolean valid(Minecraft client, Charge active) {
         var rules = DropzNetwork.serverRules();
-        return rules != null && rules.canCharge() && client.isWindowActive() && client.screen == null && client.getOverlay() == null
+        return rules != null && rules.canCharge() && rules.chargeTickInterval() == active.interval && client.isWindowActive() && client.screen == null && client.getOverlay() == null
                 && client.level == active.world && client.player == active.player && active.player.isAlive()
                 && !active.player.isSpectator() && client.options.keyShift.isDown()
                 && active.player.getInventory().selected == active.slot && ItemStack.matches(active.stack, active.player.getMainHandItem());

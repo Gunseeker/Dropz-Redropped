@@ -50,6 +50,7 @@ public final class DropzNetwork {
         var bus = NeoForge.EVENT_BUS;
         bus.addListener(DropzNetwork::playerTick);
         bus.addListener(DropzNetwork::logout);
+        bus.addListener(DropzNetwork::clonePlayer);
     }
 
     public static Config.Gameplay serverRules() {
@@ -74,6 +75,10 @@ public final class DropzNetwork {
 
     private static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         SENT_RULES.remove(event.getEntity());
+    }
+
+    private static void clonePlayer(PlayerEvent.Clone event) {
+        SENT_RULES.remove(event.getOriginal());
     }
 
     private static ResourceLocation id(String path) {

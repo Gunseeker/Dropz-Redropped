@@ -14,6 +14,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLEnvironment;
 import org.apache.logging.log4j.LogManager;
@@ -27,7 +28,7 @@ public final class Dropz {
     public static final Logger LOGGER = LogManager.getLogger("Dropz");
     private static BooleanSupplier clientEnabled = () -> false;
 
-    public Dropz(IEventBus modBus) {
+    public Dropz(IEventBus modBus, ModContainer container) {
         Config.read();
         modBus.addListener(DropzNetwork::register);
         DropzNetwork.registerEvents();
@@ -35,7 +36,7 @@ public final class Dropz {
         ServerPickup.register();
         ElementCollisionEvents.ELEMENT_COLLISION.register(Dropz::onCollision);
         if (FMLEnvironment.dist.isClient()) {
-            DropzClient.initialize();
+            DropzClient.initialize(container);
             clientEnabled = DropzClient::serverSupportsDropz;
         }
     }
@@ -57,7 +58,8 @@ public final class Dropz {
         space.getWorkerThread().getParentExecutor().execute(() -> {
             var firstAccess = (ItemEntityAccess) item;
             var secondAccess = (ItemEntityAccess) other;
-            if (!space.isClosed() && item.level() == space.getLevel() && other.level() == item.level()
+            if (Config.gameplay().doItemCombination() && !space.isClosed()
+                    && item.level() == space.getLevel() && other.level() == item.level()
                     && firstAccess.invokeIsMergable() && secondAccess.invokeIsMergable()) {
                 firstAccess.invokeTryToMerge(other);
             }

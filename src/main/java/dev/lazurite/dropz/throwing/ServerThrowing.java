@@ -87,7 +87,8 @@ public final class ServerThrowing {
     }
 
     private static boolean valid(ServerPlayer player, Charge charge) {
-        return canCharge(player) && player.serverLevel() == charge.level() && player.getInventory().selected == charge.slot()
+        return canCharge(player) && Config.gameplay().chargeTickInterval() == charge.interval()
+                && player.serverLevel() == charge.level() && player.getInventory().selected == charge.slot()
                 && ItemStack.matches(player.getMainHandItem(), charge.stack());
     }
 

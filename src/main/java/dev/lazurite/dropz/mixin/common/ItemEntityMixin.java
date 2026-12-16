@@ -2,6 +2,7 @@ package dev.lazurite.dropz.mixin.common;
 import com.jme3.bounding.BoundingBox;
 import com.jme3.math.Vector3f;
 import dev.lazurite.dropz.Dropz;
+import dev.lazurite.dropz.network.DropzNetwork;
 import dev.lazurite.dropz.physics.ShapeGenerator;
 import dev.lazurite.dropz.pickup.ServerPickup;
 import net.minecraft.world.entity.player.Player;
@@ -28,6 +29,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ItemEntity.class)
 public abstract class ItemEntityMixin extends Entity implements EntityPhysicsElement, ItemStorage {
     @Unique private EntityRigidBody dropz$body;
+    @Unique private boolean dropz$buoyant;
     @Unique private ModelPattern dropz$pattern;
     @Unique private ItemStack dropz$lastStack = ItemStack.EMPTY;
     @Unique private BoundingBox dropz$box;
@@ -68,13 +70,20 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             // immersion even when they use very small or very large render models.
             body.setWaterDisplacementVolume(body.getMass() / 550f);
             body.setSleepingThresholds(0.06f, 0.12f);
-            if (!Config.gameplay().doBuoyancy()) {
+            dropz$buoyant = dropz$buoyancyEnabled();
+            if (!dropz$buoyant) {
                 body.setBuoyancyType(ElementRigidBody.BuoyancyType.NONE);
             }
             body.setLinearVelocity(Convert.toBullet(getDeltaMovement().scale(20)));
             dropz$body = body;
         }
         return dropz$body;
+    }
+
+    @Unique
+    private boolean dropz$buoyancyEnabled() {
+        var rules = level().isClientSide() ? DropzNetwork.serverRules() : null;
+        return (rules == null ? Config.gameplay() : rules).doBuoyancy();
     }
 
     @Override
@@ -130,6 +139,15 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
         var stack = getItem();
         if (body == null || stack.isEmpty()) {
             return;
+        }
+
+        boolean buoyant = dropz$buoyancyEnabled();
+        if (dropz$buoyant != buoyant) {
+            dropz$buoyant = buoyant;
+            body.getSpace().updateEntityBody(body, simulationBody -> {
+                simulationBody.setBuoyancyType(buoyant ? ElementRigidBody.BuoyancyType.WATER : ElementRigidBody.BuoyancyType.NONE);
+                simulationBody.activate();
+            });
         }
 
         boolean stackChanged = !ItemStack.isSameItemSameComponents(dropz$lastStack, stack);
