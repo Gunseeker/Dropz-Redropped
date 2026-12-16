@@ -1,68 +1,139 @@
 package dev.lazurite.dropz.util;
 
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import dev.lazurite.dropz.Dropz;
+import net.minecraft.util.Mth;
 import net.neoforged.fml.loading.FMLPaths;
 
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 public final class Config {
-    public static float yeetMultiplier = 1.0f;
-    public static boolean doItemCombination = true;
-    public static boolean doBuoyancy = true;
+    public static final int MIN_CHARGE_TICKS = 1;
+    public static final int MAX_CHARGE_TICKS = 20;
+    public static final float MIN_DROP_STRENGTH = 0.1f;
+    public static final float MAX_DROP_STRENGTH = 2f;
+
+    private static volatile Gameplay gameplay = Gameplay.DEFAULT;
+    private static JsonObject document = new JsonObject();
 
     private Config() {}
 
-    public static Path getPath() {
-        return FMLPaths.CONFIGDIR.get().resolve(Dropz.MODID + ".json");
+    public static Gameplay gameplay() {
+        return gameplay;
     }
 
-    public static void write() {
-        var path = getPath();
-        var config = new JsonObject();
-        config.addProperty("yeetMultiplier", yeetMultiplier);
-        config.addProperty("doItemCombination", doItemCombination);
-        config.addProperty("doBuoyancy", doBuoyancy);
-
-        try {
-            Files.createDirectories(path.getParent());
-            Files.writeString(path, config.toString());
-        } catch (IOException e) {
-            Dropz.LOGGER.warn("Could not write Dropz config {}", path, e);
-        }
+    public static Path getPath() {
+        return FMLPaths.CONFIGDIR.get().resolve("dropz.json");
     }
 
     public static void read() {
-        var path = getPath();
-        if (!Files.exists(path)) {
-            write();
-            return;
-        }
-
-        try (var reader = Files.newBufferedReader(path)) {
-            var config = JsonParser.parseReader(reader).getAsJsonObject();
-            var multiplier = config.get("yeetMultiplier");
-            if (multiplier != null && multiplier.isJsonPrimitive() && multiplier.getAsJsonPrimitive().isNumber()) {
-                float value = multiplier.getAsFloat();
-                if (Float.isFinite(value) && value >= 0 && Float.isFinite(value * 16)) {
-                    yeetMultiplier = value;
-                }
-            }
-            doItemCombination = readBoolean(config, "doItemCombination", doItemCombination);
-            doBuoyancy = readBoolean(config, "doBuoyancy", doBuoyancy);
-        } catch (IOException | JsonParseException | IllegalStateException e) {
-            Dropz.LOGGER.warn("Could not read Dropz config {}", path, e);
+        document = readDocument(getPath());
+        gameplay = Gameplay.read(document);
+        if (!Files.exists(getPath()) || !document.isEmpty() && !document.has("enableSneakingThrows")) {
+            save(gameplay);
         }
     }
 
-    private static boolean readBoolean(JsonObject config, String key, boolean fallback) {
+    public static boolean save(Gameplay settings) {
+        var next = document.deepCopy();
+        settings.write(next);
+        if (!writeDocument(getPath(), next)) {
+            return false;
+        }
+        document = next;
+        gameplay = settings;
+        return true;
+    }
+
+    public static JsonObject readDocument(Path path) {
+        if (!Files.exists(path)) {
+            return new JsonObject();
+        }
+        try (var reader = Files.newBufferedReader(path)) {
+            var root = JsonParser.parseReader(reader);
+            return root.isJsonObject() ? root.getAsJsonObject() : new JsonObject();
+        } catch (IOException | RuntimeException e) {
+            Dropz.LOGGER.warn("Could not read Dropz config {}", path, e);
+            return new JsonObject();
+        }
+    }
+
+    public static boolean writeDocument(Path path, JsonObject json) {
+        try {
+            Files.createDirectories(path.getParent());
+            var temporary = Files.createTempFile(path.getParent(), "dropz-", ".tmp");
+            try {
+                Files.writeString(temporary, new GsonBuilder().setPrettyPrinting().create().toJson(json) + System.lineSeparator());
+                try {
+                    Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
+            return true;
+        } catch (IOException e) {
+            Dropz.LOGGER.warn("Could not write Dropz config {}", path, e);
+            return false;
+        }
+    }
+
+    public static boolean readBoolean(JsonObject config, String key, boolean fallback) {
         var value = config.get(key);
         return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()
                 ? value.getAsBoolean() : fallback;
     }
-}
 
+    private static float readNumber(JsonObject config, String key, float fallback) {
+        var value = config.get(key);
+        if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()) {
+            float number = value.getAsFloat();
+            return Float.isFinite(number) ? number : fallback;
+        }
+        return fallback;
+    }
+
+    public record Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
+                           int chargeTickInterval, boolean doItemCombination, boolean doBuoyancy,
+                           boolean allowPersonalPickupModes) {
+        public static final Gameplay DEFAULT = new Gameplay(1, true, true, 5, true, true, true);
+
+        public Gameplay {
+            normalDropStrength = Float.isFinite(normalDropStrength)
+                    ? Mth.clamp(normalDropStrength, MIN_DROP_STRENGTH, MAX_DROP_STRENGTH) : 1;
+            chargeTickInterval = Mth.clamp(chargeTickInterval, MIN_CHARGE_TICKS, MAX_CHARGE_TICKS);
+        }
+
+        public boolean canCharge() {
+            return enableSneakingThrows && enableChargedThrowing;
+        }
+
+        public static Gameplay read(JsonObject config) {
+            boolean legacySneakEnabled = readNumber(config, "yeetMultiplier", 1) != 0;
+            return new Gameplay(readNumber(config, "normalDropStrength", 1),
+                    readBoolean(config, "enableSneakingThrows", legacySneakEnabled),
+                    readBoolean(config, "enableChargedThrowing", true),
+                    Math.round(readNumber(config, "chargeTickInterval", 5)),
+                    readBoolean(config, "doItemCombination", true),
+                    readBoolean(config, "doBuoyancy", true),
+                    readBoolean(config, "allowPersonalPickupModes", true));
+        }
+
+        private void write(JsonObject config) {
+            config.addProperty("normalDropStrength", normalDropStrength);
+            config.addProperty("enableSneakingThrows", enableSneakingThrows);
+            config.addProperty("enableChargedThrowing", enableChargedThrowing);
+            config.addProperty("chargeTickInterval", chargeTickInterval);
+            config.addProperty("doItemCombination", doItemCombination);
+            config.addProperty("doBuoyancy", doBuoyancy);
+            config.addProperty("allowPersonalPickupModes", allowPersonalPickupModes);
+        }
+    }
+}

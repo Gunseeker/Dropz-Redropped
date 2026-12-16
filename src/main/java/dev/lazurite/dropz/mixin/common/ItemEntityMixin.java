@@ -66,7 +66,7 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             // immersion even when they use very small or very large render models.
             body.setWaterDisplacementVolume(body.getMass() / 550f);
             body.setSleepingThresholds(0.06f, 0.12f);
-            if (!Config.doBuoyancy) {
+            if (!Config.gameplay().doBuoyancy()) {
                 body.setBuoyancyType(ElementRigidBody.BuoyancyType.NONE);
             }
             body.setLinearVelocity(Convert.toBullet(getDeltaMovement().scale(20)));

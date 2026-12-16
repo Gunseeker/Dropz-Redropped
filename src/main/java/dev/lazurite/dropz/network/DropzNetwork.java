@@ -1,0 +1,111 @@
+package dev.lazurite.dropz.network;
+
+import dev.lazurite.dropz.Dropz;
+import dev.lazurite.dropz.throwing.ServerThrowing;
+import dev.lazurite.dropz.util.Config;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+
+import java.util.IdentityHashMap;
+import java.util.Map;
+
+public final class DropzNetwork {
+    private static final Map<ServerPlayer, Config.Gameplay> SENT_RULES = new IdentityHashMap<>();
+    private static Config.Gameplay serverRules;
+
+    private DropzNetwork() {}
+
+    public static void register(RegisterPayloadHandlersEvent event) {
+        var registrar = event.registrar("1").optional();
+        registrar.playToClient(Dropz.Capability.TYPE, Dropz.Capability.CODEC, (payload, context) -> {});
+        registrar.playToClient(Rules.TYPE, Rules.CODEC, (payload, context) -> serverRules = payload.settings());
+        registrar.playToServer(ThrowAction.TYPE, ThrowAction.CODEC, (payload, context) -> {
+            if (context.player() instanceof ServerPlayer player) {
+                ServerThrowing.handle(player, payload);
+            }
+        });
+    }
+
+    public static void registerEvents() {
+        var bus = NeoForge.EVENT_BUS;
+        bus.addListener(DropzNetwork::playerTick);
+        bus.addListener(DropzNetwork::logout);
+    }
+
+    public static Config.Gameplay serverRules() {
+        return serverRules;
+    }
+
+    public static void clearServerRules() {
+        serverRules = null;
+    }
+
+    private static void playerTick(PlayerTickEvent.Post event) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || player.isFakePlayer() || player.connection == null
+                || !player.connection.hasChannel(Rules.TYPE)) {
+            return;
+        }
+        var rules = Config.gameplay();
+        if (SENT_RULES.get(player) != rules) {
+            SENT_RULES.put(player, rules);
+            PacketDistributor.sendToPlayer(player, new Rules(rules));
+        }
+    }
+
+    private static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
+        SENT_RULES.remove(event.getEntity());
+    }
+
+    private static ResourceLocation id(String path) {
+        return ResourceLocation.fromNamespaceAndPath(Dropz.MODID, path);
+    }
+
+    public record ThrowAction(Action action, int sequence, int slot, boolean wholeStack) implements CustomPacketPayload {
+        public static final Type<ThrowAction> TYPE = new Type<>(id("throw_action"));
+        public static final StreamCodec<FriendlyByteBuf, ThrowAction> CODEC = StreamCodec.of(
+                (buf, value) -> {
+                    buf.writeEnum(value.action());
+                    buf.writeVarInt(value.sequence());
+                    buf.writeByte(value.slot());
+                    buf.writeBoolean(value.wholeStack());
+                },
+                buf -> new ThrowAction(buf.readEnum(Action.class), buf.readVarInt(), buf.readByte(), buf.readBoolean()));
+
+        @Override
+        public Type<ThrowAction> type() {
+            return TYPE;
+        }
+
+        public enum Action { BEGIN, RELEASE, CANCEL }
+    }
+
+    public record Rules(Config.Gameplay settings) implements CustomPacketPayload {
+        public static final Type<Rules> TYPE = new Type<>(id("gameplay_rules"));
+        public static final StreamCodec<FriendlyByteBuf, Rules> CODEC = StreamCodec.of(
+                (buf, payload) -> {
+                    var settings = payload.settings();
+                    buf.writeFloat(settings.normalDropStrength());
+                    buf.writeBoolean(settings.enableSneakingThrows());
+                    buf.writeBoolean(settings.enableChargedThrowing());
+                    buf.writeVarInt(settings.chargeTickInterval());
+                    buf.writeBoolean(settings.doItemCombination());
+                    buf.writeBoolean(settings.doBuoyancy());
+                    buf.writeBoolean(settings.allowPersonalPickupModes());
+                },
+                buf -> new Rules(new Config.Gameplay(buf.readFloat(), buf.readBoolean(), buf.readBoolean(), buf.readVarInt(),
+                        buf.readBoolean(), buf.readBoolean(), buf.readBoolean())));
+
+        @Override
+        public Type<Rules> type() {
+            return TYPE;
+        }
+    }
+}

@@ -2,6 +2,9 @@ package dev.lazurite.dropz.gametest;
 
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import dev.lazurite.dropz.network.DropzNetwork.ThrowAction;
+import dev.lazurite.dropz.throwing.ServerThrowing;
+import dev.lazurite.dropz.throwing.ThrowStrength;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
 import dev.lazurite.rayon.impl.bullet.collision.body.EntityRigidBody;
 import net.minecraft.core.BlockPos;
@@ -128,10 +131,126 @@ public final class DropzGameTests {
         helper.assertTrue(thrown != null, "Sneak throw did not spawn an item");
         var thrownVelocity = EntityPhysicsElement.get(thrown).getRigidBody().getLinearVelocity(new Vector3f());
         thrown.discard();
-        helper.assertTrue(Math.abs(regularVelocity.length() - 2) < 0.01f, "Regular throw speed changed");
+        helper.assertTrue(regularVelocity.length() > 4 && regularVelocity.length() < 6, "Normal drop must use the calibrated range");
         helper.assertTrue(Math.abs(thrownVelocity.length() - 16) < 0.01f, "Sneak throw speed changed");
         helper.assertTrue(regularVelocity.dot(thrownVelocity) > 0, "Both throws should follow the player's aim");
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 500)
+    public static void chargesOnServerAndDropsExactlyOnce(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var player = new net.neoforged.neoforge.common.util.FakePlayer(level,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzThrowTest"));
+        player.setPos(helper.absolutePos(new BlockPos(2, 4, 2)).getCenter());
+        player.getInventory().selected = 0;
+        player.setShiftKeyDown(true);
+        player.getInventory().setItem(0, new ItemStack(Items.SNOWBALL, 16));
+        helper.assertValueEqual(ThrowStrength.levelAt(4, 5), 1, "Initial charge window");
+        helper.assertValueEqual(ThrowStrength.levelAt(20, 5), 5, "Maximum charge after one second");
+        helper.assertValueEqual(ThrowStrength.levelAt(39, 10), 4, "Configured slower charge");
+        helper.assertValueEqual(ThrowStrength.levelAt(10000, 5), 5, "Charge saturation");
+
+        var launches = new java.util.ArrayList<Float>();
+        Consumer<net.neoforged.neoforge.event.entity.item.ItemTossEvent> listener = event -> {
+            if (event.getPlayer() == player) {
+                var body = EntityPhysicsElement.get(event.getEntity()).getRigidBody();
+                launches.add(body.getLinearVelocity(new Vector3f()).length());
+                event.getEntity().setNeverPickUp();
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(listener);
+        var sequence = helper.startSequence();
+        for (int charge = 1; charge <= 5; charge++) {
+            int expectedLevel = charge;
+            sequence = sequence.thenExecute(() -> ServerThrowing.handle(player, begin(expectedLevel)));
+            if (expectedLevel > 1) {
+                sequence = sequence.thenIdle((expectedLevel - 1) * 5);
+            }
+            sequence = sequence.thenExecute(() -> {
+                var finish = new ThrowAction(ThrowAction.Action.RELEASE, expectedLevel, 0, expectedLevel == 5);
+                ServerThrowing.handle(player, finish);
+                ServerThrowing.handle(player, finish);
+                ServerThrowing.handle(player, begin(expectedLevel));
+                ServerThrowing.handle(player, finish);
+                helper.assertValueEqual(launches.size(), expectedLevel, "Completed charges and replay rejection");
+                helper.assertTrue(Math.abs(launches.getLast() - 4f * expectedLevel) < 0.01f,
+                        "Server chose an incorrect throw speed for level " + expectedLevel + ": " + launches.getLast());
+                helper.assertValueEqual(player.getMainHandItem().getCount(), expectedLevel == 5 ? 0 : 16 - expectedLevel,
+                        "Inventory count after charge");
+            });
+        }
+        sequence.thenExecute(() -> {
+            player.getInventory().setItem(0, new ItemStack(Items.SNOWBALL, 4));
+            ServerThrowing.handle(player, begin(6));
+            player.getInventory().selected = 1;
+            ServerThrowing.handle(player, new ThrowAction(ThrowAction.Action.RELEASE, 6, 0, true));
+            player.getInventory().selected = 0;
+            ServerThrowing.handle(player, begin(7));
+            player.setShiftKeyDown(false);
+            ServerThrowing.handle(player, new ThrowAction(ThrowAction.Action.RELEASE, 7, 0, true));
+            helper.assertValueEqual(player.getMainHandItem().getCount(), 4, "Interrupted charges preserved inventory");
+            NeoForge.EVENT_BUS.unregister(listener);
+            NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
+        }).thenSucceed();
+    }
+
+    private static ThrowAction begin(int sequence) {
+        return new ThrowAction(ThrowAction.Action.BEGIN, sequence, 0, false);
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 600)
+    public static void comparesNormalDropWithVanillaTrajectory(GameTestHelper helper) {
+        var origin = new BlockPos(70, 92, 25);
+        var world = helper.getLevel();
+        var chunk = new ChunkPos(origin);
+        boolean ticket = world.setChunkForced(chunk.x, chunk.z, true);
+        for (int x = -1; x < 5; x++) {
+            for (int z = -1; z < 7; z++) {
+                world.setBlockAndUpdate(origin.offset(x, 0, z), Blocks.STONE.defaultBlockState());
+            }
+        }
+        var player = FakePlayerFactory.getMinecraft(world);
+        player.setPos(origin.getX() + 0.5, origin.getY() + 1, origin.getZ() + 0.5);
+        player.setYRot(0);
+        player.setXRot(0);
+        player.setShiftKeyDown(false);
+        var drop = player.drop(new ItemStack(Items.EMERALD), false, true);
+        helper.assertTrue(drop != null, "Could not drop a normal item");
+        var vanilla = new VanillaDrop(world, drop.getX() + 2, drop.getY(), drop.getZ());
+        vanilla.setDeltaMovement(drop.getDeltaMovement().scale(1 / 0.72));
+        double startZ = drop.getZ();
+        helper.assertTrue(world.addFreshEntity(vanilla), "Could not drop the vanilla baseline item");
+        double[] distance = { -1, -1 };
+        helper.startSequence().thenWaitUntil(() -> {
+            var body = EntityPhysicsElement.get(drop).getRigidBody();
+            if (distance[0] < 0 && body.isInWorld() && drop.getY() < origin.getY() + 1.23) {
+                distance[0] = drop.getZ() - startZ;
+            }
+            if (distance[1] < 0 && vanilla.onGround()) {
+                distance[1] = vanilla.getZ() - startZ;
+            }
+            helper.assertTrue(distance[0] >= 0 && distance[1] >= 0, "Both drops must reach the floor");
+        }).thenExecute(() -> {
+            helper.assertTrue(distance[0] >= 2.35 && distance[0] <= 3.9 && Math.abs(distance[0] - distance[1]) < 0.65,
+                    "Expected a comparable landing distance, Dropz=" + distance[0] + ", vanilla=" + distance[1]);
+            dev.lazurite.dropz.Dropz.LOGGER.info("DROPZ DROP RANGE: calibrated={} blocks, vanilla={} blocks", distance[0], distance[1]);
+            drop.discard();
+            vanilla.discard();
+            if (ticket) {
+                world.setChunkForced(chunk.x, chunk.z, false);
+            }
+        }).thenSucceed();
+    }
+
+    private static final class VanillaDrop extends ItemEntity {
+        private VanillaDrop(net.minecraft.world.level.Level level, double x, double y, double z) {
+            super(level, x, y, z, new ItemStack(Items.EMERALD));
+        }
+
+        public EntityRigidBody getRigidBody() {
+            return null;
+        }
     }
 
     @GameTest(template = "empty", timeoutTicks = 800)

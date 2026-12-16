@@ -1,6 +1,8 @@
 package dev.lazurite.dropz;
 
 import dev.lazurite.dropz.mixin.common.access.ItemEntityAccess;
+import dev.lazurite.dropz.network.DropzNetwork;
+import dev.lazurite.dropz.throwing.ServerThrowing;
 import dev.lazurite.dropz.util.Config;
 import dev.lazurite.rayon.api.PhysicsElement;
 import dev.lazurite.rayon.api.event.collision.ElementCollisionEvents;
@@ -13,7 +15,6 @@ import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLEnvironment;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -27,7 +28,9 @@ public final class Dropz {
 
     public Dropz(IEventBus modBus) {
         Config.read();
-        modBus.addListener(Dropz::registerPayloads);
+        modBus.addListener(DropzNetwork::register);
+        DropzNetwork.registerEvents();
+        ServerThrowing.register();
         ElementCollisionEvents.ELEMENT_COLLISION.register(Dropz::onCollision);
         if (FMLEnvironment.dist.isClient()) {
             DropzClient.initialize();
@@ -39,12 +42,8 @@ public final class Dropz {
         return !level.isClientSide() || clientEnabled.getAsBoolean();
     }
 
-    private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").optional().playToClient(Capability.TYPE, Capability.CODEC, (payload, context) -> {});
-    }
-
     private static void onCollision(PhysicsElement<?> first, PhysicsElement<?> second, float impulse) {
-        if (!Config.doItemCombination || !(first.cast() instanceof ItemEntity item)
+        if (!Config.gameplay().doItemCombination() || !(first.cast() instanceof ItemEntity item)
                 || !(second.cast() instanceof ItemEntity other)) {
             return;
         }

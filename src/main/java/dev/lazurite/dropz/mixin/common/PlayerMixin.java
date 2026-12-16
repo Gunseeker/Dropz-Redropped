@@ -1,6 +1,8 @@
 package dev.lazurite.dropz.mixin.common;
 
 import com.jme3.math.Vector3f;
+import dev.lazurite.dropz.throwing.ServerThrowing;
+import dev.lazurite.dropz.throwing.ThrowStrength;
 import dev.lazurite.dropz.util.Config;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
 import dev.lazurite.rayon.impl.bullet.math.Convert;
@@ -17,8 +19,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class PlayerMixin {
     @Inject(method = "drop(Lnet/minecraft/world/item/ItemStack;ZZ)Lnet/minecraft/world/entity/item/ItemEntity;", at = @At("RETURN"))
     private void dropz$throw(ItemStack stack, boolean throwRandomly, boolean retainOwnership, CallbackInfoReturnable<ItemEntity> info) {
-        var item = info.getReturnValue();
-        if (!(item instanceof EntityPhysicsElement element)) {
+        var player = (Player) (Object) this;
+        if (player.level().isClientSide() || !player.isAlive() || throwRandomly
+                || !(info.getReturnValue() instanceof EntityPhysicsElement element)) {
             return;
         }
         var body = element.getRigidBody();
@@ -26,23 +29,21 @@ public class PlayerMixin {
             return;
         }
 
-        var player = (Player) (Object) this;
-        if (!player.isAlive()) {
-            body.setLinearVelocity(Convert.toBullet(item.getDeltaMovement().scale(20)));
-            return;
-        }
-
-        var random = player.getRandom();
+        var item = info.getReturnValue();
+        int level = ServerThrowing.launchLevel(player);
         var direction = player.getViewVector(1).normalize();
-        var position = item.position().add(direction.scale(0.05)).add(0, item.getEyeHeight(), 0);
-        item.absMoveTo(position.x, position.y, position.z);
+        var velocity = level == 0 ? ThrowStrength.normalVelocity(item.getDeltaMovement(), Config.gameplay().normalDropStrength())
+                : direction.scale(ThrowStrength.speed(level));
+        if (level > 0) {
+            var position = item.position().add(direction.scale(0.05)).add(0, item.getEyeHeight(), 0);
+            item.absMoveTo(position.x, position.y, position.z);
+        }
+        var random = player.getRandom();
         var rotation = new Quaternionf().rotateXYZ((float) Math.toRadians(random.nextInt(180)),
                 (float) Math.toRadians(random.nextInt(180)), (float) Math.toRadians(random.nextInt(180)));
         body.setPhysicsRotation(Convert.toBullet(rotation));
         body.setAngularVelocity(new Vector3f(random.nextInt(8) - 4, random.nextInt(8) - 4, random.nextInt(8) - 4));
-
-        float speed = player.isShiftKeyDown() ? 16 * Config.yeetMultiplier : 2;
-        body.setLinearVelocity(Convert.toBullet(direction.scale(speed)));
+        body.setLinearVelocity(Convert.toBullet(velocity));
+        item.setDeltaMovement(velocity.scale(0.05));
     }
 }
-

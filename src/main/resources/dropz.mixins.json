@@ -6,12 +6,14 @@
   "mixins": [
     "common.ItemEntityMixin",
     "common.PlayerMixin",
+    "common.ServerDropInputMixin",
     "common.access.ItemEntityAccess"
   ],
   "client": [
     "client.EntityDistanceMixin",
     "client.EntityShadowMixin",
-    "client.ItemEntityRendererMixin"
+    "client.ItemEntityRendererMixin",
+    "client.MinecraftMixin"
   ],
   "injectors": {
     "defaultRequire": 1
