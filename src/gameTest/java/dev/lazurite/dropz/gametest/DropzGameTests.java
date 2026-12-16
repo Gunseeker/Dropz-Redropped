@@ -3,6 +3,7 @@ package dev.lazurite.dropz.gametest;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
+import dev.lazurite.rayon.impl.bullet.collision.body.EntityRigidBody;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
@@ -13,8 +14,10 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.VanillaGameEvent;
 
@@ -227,6 +230,107 @@ public final class DropzGameTests {
                     }
                 })
                 .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 1000)
+    public static void wakesSleepingItemWhenSupportDisappears(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var floor = new BlockPos(39, 85, -11);
+        var chunk = new ChunkPos(floor);
+        boolean ticket = level.setChunkForced(chunk.x, chunk.z, true);
+        for (int x = -1; x <= 3; x++) {
+            for (int z = -1; z <= 1; z++) {
+                level.setBlockAndUpdate(floor.offset(x, 0, z), Blocks.STONE.defaultBlockState());
+            }
+        }
+        var fixtureTag = "dropz_support_fixture";
+        level.getEntitiesOfClass(ItemEntity.class, new AABB(floor).inflate(5), item -> item.getTags().contains(fixtureTag))
+                .forEach(ItemEntity::discard);
+        var support = spawnAt(helper, floor.above(2), new ItemStack(Items.COBBLESTONE));
+        var upper = spawnAt(helper, floor.above(3), new ItemStack(Items.DIRT));
+        var neighbor = spawnAt(helper, floor.offset(2, 2, 0), new ItemStack(Items.COBBLED_DEEPSLATE));
+        support.addTag(fixtureTag);
+        upper.addTag(fixtureTag);
+        neighbor.addTag(fixtureTag);
+        var supportBody = EntityPhysicsElement.get(support).getRigidBody();
+        var upperBody = EntityPhysicsElement.get(upper).getRigidBody();
+        var neighborBody = EntityPhysicsElement.get(neighbor).getRigidBody();
+        double surfaceY = floor.getY() + 1.0;
+
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(supportBody.isInWorld() && upperBody.isInWorld() && neighborBody.isInWorld(),
+                            "Stacking fixture bodies did not enter the simulation");
+                    helper.assertTrue(!supportBody.isActive() && !upperBody.isActive() && !neighborBody.isActive(),
+                            "Stacked bodies and the separate neighbor did not go to sleep: "
+                                    + describeMotion(supportBody) + ", " + describeMotion(upperBody) + ", " + describeMotion(neighborBody));
+                    helper.assertTrue(upper.getY() > surfaceY + 0.29 && upper.getY() < surfaceY + 0.44,
+                            "Upper item did not sleep on the support: " + describeMotion(upperBody)
+                                    + ", support " + describeMotion(supportBody));
+                })
+                .thenExecute(support::discard)
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(!supportBody.isInWorld(), "Removing the supporting item left a Bullet body");
+                    helper.assertTrue(upper.getY() < surfaceY + 0.22 && upper.getY() > surfaceY + 0.085,
+                            "Upper item did not fall onto the floor after its support disappeared: " + upper.position());
+                    helper.assertTrue(!neighborBody.isActive(), "Support removal woke a separate sleeper");
+                })
+                .thenIdle(70)
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(!upperBody.isActive() && upper.getY() > surfaceY + 0.085 && upper.getY() < surfaceY + 0.165,
+                            "Upper item did not go back to sleep on the floor: " + upper.position());
+                })
+                .thenExecute(() -> {
+                    upper.discard();
+                    neighbor.discard();
+                    if (ticket) {
+                        level.setChunkForced(chunk.x, chunk.z, false);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 2400)
+    public static void restoresItemBodyAfterChunkReload(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var floor = new BlockPos(267, 85, -263);
+        var chunk = new ChunkPos(floor);
+        helper.assertTrue(level.setChunkForced(chunk.x, chunk.z, true), "Reload fixture needs its own chunk ticket");
+        level.setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
+        var item = spawnAt(helper, floor.above(3), new ItemStack(Items.AMETHYST_SHARD, 7));
+        var original = EntityPhysicsElement.get(item).getRigidBody();
+        var uuid = item.getUUID();
+        double floorY = floor.getY() + 1;
+
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(original.isInWorld() && item.getY() >= floorY && item.getY() < floorY + 0.3,
+                        "Item did not reach the fixture surface before chunk unload"))
+                .thenExecute(() -> level.setChunkForced(chunk.x, chunk.z, false))
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(level.getEntity(uuid) == null, "Item was not unloaded with its chunk");
+                    helper.assertTrue(!original.isInWorld(), "Chunk unload left a Bullet body behind");
+                })
+                .thenExecute(() -> level.setChunkForced(chunk.x, chunk.z, true))
+                .thenWaitUntil(() -> {
+                    var entity = level.getEntity(uuid);
+                    helper.assertTrue(entity instanceof ItemEntity && entity != item, "Item was not reloaded from the chunk");
+                    var restored = (ItemEntity) entity;
+                    var body = EntityPhysicsElement.get(restored).getRigidBody();
+                    helper.assertTrue(body != original && body.isInWorld(), "Chunk reload did not create a fresh Bullet body");
+                    helper.assertValueEqual(restored.getItem().getCount(), 7, "Item count after reload");
+                    helper.assertTrue(restored.getY() >= floorY && restored.getY() < floorY + 0.3, "Restored item did not stay supported");
+                })
+                .thenExecute(() -> {
+                    level.getEntity(uuid).discard();
+                    level.setChunkForced(chunk.x, chunk.z, false);
+                })
+                .thenSucceed();
+    }
+
+    private static String describeMotion(EntityRigidBody body) {
+        return body.getPhysicsLocation(new Vector3f()) + " state=" + body.getActivationState()
+                + " timer=" + body.getDeactivationTime() + " velocity=" + body.getLinearVelocity(new Vector3f())
+                + " spin=" + body.getAngularVelocity(new Vector3f());
     }
 
     private static void assertFloating(GameTestHelper helper, ItemEntity item, double surface) {

@@ -126,6 +126,17 @@ final class DropzClientSmoke {
             }
         }
         if (verified.size() == fixtures.size()) {
+            server.submit(() -> {
+                var player = server.getPlayerList().getPlayer(playerId);
+                if (player != null) {
+                    for (var fixture : fixtures) {
+                        var item = player.serverLevel().getEntity(fixture.id());
+                        if (item != null) {
+                            item.discard();
+                        }
+                    }
+                }
+            }).join();
             disconnecting = true;
             client.level.disconnect();
             server.halt(false);
