@@ -695,6 +695,134 @@ public final class DropzGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 1100)
+    public static void lavaFloatsFireImmuneItemsAndBurnsOrdinaryItems(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var pool = new BlockPos(-125, 109, -27);
+        var chunk = new ChunkPos(pool);
+        boolean ticket = world.setChunkForced(chunk.x, chunk.z, true);
+        fillLiquidPool(helper, pool, Blocks.LAVA);
+        var immune = spawnAt(helper, pool.offset(3, 5, 2), new ItemStack(Items.NETHERITE_INGOT, 3));
+        var custom = new ItemStack(OFFSET_PROBE.get(), 2);
+        custom.set(DataComponents.FIRE_RESISTANT, net.minecraft.util.Unit.INSTANCE);
+        var modded = spawnAt(helper, pool.offset(6, 5, 2), custom);
+        var ordinary = spawnAt(helper, pool.offset(8, 5, 2), new ItemStack(Items.PAPER));
+        var body = EntityPhysicsElement.get(immune).getRigidBody();
+        var customBody = EntityPhysicsElement.get(modded).getRigidBody();
+        double surface = pool.getY() + 3 + 8 / 9d;
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(ordinary.isRemoved(), "An ordinary item must be destroyed in lava: "
+                            + ordinary.position() + ", in lava=" + ordinary.isInLava() + ", age=" + ordinary.getAge());
+                    helper.assertTrue(body.getLavaImmersion() > 0 && customBody.getLavaImmersion() > 0, "Fire-immune items did not enter lava");
+                })
+                .thenIdle(120)
+                .thenWaitUntil(() -> {
+                    for (var item : java.util.List.of(immune, modded)) {
+                        var floating = EntityPhysicsElement.get(item).getRigidBody();
+                        helper.assertTrue(item.isAlive() && Math.abs(item.getY() - surface) < 0.15,
+                                "A fire-resistant item did not float: " + item.position() + " vs " + surface);
+                        helper.assertTrue(floating.getAngularVelocity(new Vector3f()).length() < 0.35f, "Lava did not settle spin");
+                        helper.assertTrue(floating.getWaterImmersion() == 0, "Lava immersion must not trigger water splashes");
+                    }
+                })
+                .thenExecute(() -> {
+                    var previous = immune.getX();
+                    body.getSpace().updateEntityBody(body, moving -> moving.applyCentralImpulse(new Vector3f(5, 0, 0)));
+                    helper.runAfterDelay(12, () -> {
+                        helper.assertTrue(immune.getX() > previous + 0.11, "Impact did not displace the lava floater");
+                        helper.assertValueEqual(immune.getItem().getCount(), 3, "Netherite count");
+                        helper.assertValueEqual(modded.getItem().getCount(), 2, "Modded item count");
+                    });
+                })
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    immune.discard();
+                    modded.discard();
+                    if (ticket) {
+                        world.setChunkForced(chunk.x, chunk.z, false);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 900)
+    public static void measuresSubmergedVelocityDecay(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var water = new BlockPos(-147, 99, -22);
+        var lava = new BlockPos(-147, 99, -38);
+        var waterChunk = new ChunkPos(water);
+        var lavaChunk = new ChunkPos(lava);
+        boolean waterTicket = world.setChunkForced(waterChunk.x, waterChunk.z, true);
+        boolean lavaTicket = world.setChunkForced(lavaChunk.x, lavaChunk.z, true);
+        fillLiquidPool(helper, water, Blocks.WATER);
+        fillLiquidPool(helper, lava, Blocks.LAVA);
+        var swimmer = spawnAt(helper, water.offset(3, 2, 2), new ItemStack(Items.NETHERITE_SCRAP), 0.3);
+        var floater = spawnAt(helper, lava.offset(3, 2, 2), new ItemStack(Items.NETHERITE_SCRAP), 0.3);
+        var w = EntityPhysicsElement.get(swimmer).getRigidBody();
+        var l = EntityPhysicsElement.get(floater).getRigidBody();
+        var result = new AtomicReference<float[]>();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(w.isInWorld() && l.isInWorld(), "Liquid drag probes did not join"))
+                .thenExecute(() -> w.getSpace().updateEntityBody(w, ignored -> {
+                    for (var body : java.util.List.of(w, l)) {
+                        body.setGravity(Vector3f.ZERO);
+                        body.setBuoyancyType(dev.lazurite.rayon.impl.bullet.collision.body.ElementRigidBody.BuoyancyType.NONE);
+                        body.setLinearVelocity(new Vector3f(8, 0, 0));
+                        body.setAngularVelocity(new Vector3f(0, 6, 0));
+                    }
+                    var space = w.getSpace();
+                    space.addTickListener(new com.jme3.bullet.PhysicsTickListener() {
+                        private int steps;
+
+                        @Override
+                        public void prePhysicsTick(com.jme3.bullet.PhysicsSpace physics, float dt) {}
+
+                        @Override
+                        public void physicsTick(com.jme3.bullet.PhysicsSpace physics, float dt) {
+                            if (++steps == 15) {
+                                result.set(new float[] {w.getLinearVelocity(new Vector3f()).x,
+                                        w.getAngularVelocity(new Vector3f()).y, l.getLinearVelocity(new Vector3f()).x,
+                                        l.getAngularVelocity(new Vector3f()).y});
+                                space.getWorkerThread().execute(() -> space.removeTickListener(this));
+                            }
+                        }
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(result.get() != null, "Submerged drag probes did not finish"))
+                .thenExecute(() -> {
+                    var speeds = result.get();
+                    helper.assertTrue(speeds[0] > 4.8f && speeds[0] < 6.1f && speeds[1] > 3.7f && speeds[1] < 4.6f,
+                            "Unexpected water drag after 0.25 seconds: " + java.util.Arrays.toString(speeds));
+                    helper.assertTrue(speeds[2] > 0.5f && speeds[2] < speeds[0] * 0.52f
+                                    && speeds[3] > 0.4f && speeds[3] < speeds[1] * 0.55f,
+                            "Lava must resist forward motion and spin more than water: " + java.util.Arrays.toString(speeds));
+                    dev.lazurite.dropz.Dropz.LOGGER.info("DROPZ FLUID DECAY, 15 steps from 8 m/s and 6 rad/s: {}", speeds);
+                    swimmer.discard();
+                    floater.discard();
+                    if (waterTicket) {
+                        world.setChunkForced(waterChunk.x, waterChunk.z, false);
+                    }
+                    if (lavaTicket) {
+                        world.setChunkForced(lavaChunk.x, lavaChunk.z, false);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    private static void fillLiquidPool(GameTestHelper helper, BlockPos origin, net.minecraft.world.level.block.Block liquid) {
+        var world = helper.getLevel();
+        for (int x = 0; x <= 10; x++) {
+            for (int z = 0; z <= 4; z++) {
+                world.setBlockAndUpdate(origin.offset(x, 0, z), Blocks.STONE.defaultBlockState());
+                var block = x == 0 || x == 10 || z == 0 || z == 4 ? Blocks.STONE : liquid;
+                for (int y = 1; y <= 3; y++) {
+                    world.setBlockAndUpdate(origin.offset(x, y, z), block.defaultBlockState());
+                }
+            }
+        }
+    }
+
     private static String describeMotion(EntityRigidBody body) {
         return body.getPhysicsLocation(new Vector3f()) + " state=" + body.getActivationState()
                 + " timer=" + body.getDeactivationTime() + " velocity=" + body.getLinearVelocity(new Vector3f())

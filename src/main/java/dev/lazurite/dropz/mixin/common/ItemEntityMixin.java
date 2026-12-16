@@ -30,6 +30,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ItemEntityMixin extends Entity implements EntityPhysicsElement, ItemStorage {
     @Unique private EntityRigidBody dropz$body;
     @Unique private boolean dropz$buoyant;
+    @Unique private boolean dropz$lavaResistant;
     @Unique private ModelPattern dropz$pattern;
     @Unique private ItemStack dropz$lastStack = ItemStack.EMPTY;
     @Unique private BoundingBox dropz$box;
@@ -71,6 +72,8 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             body.setWaterDisplacementVolume(body.getMass() / 550f);
             body.setSleepingThresholds(0.06f, 0.12f);
             dropz$buoyant = dropz$buoyancyEnabled();
+            dropz$lavaResistant = fireImmune();
+            body.setLavaPhysicsEnabled(dropz$lavaResistant);
             if (!dropz$buoyant) {
                 body.setBuoyancyType(ElementRigidBody.BuoyancyType.NONE);
             }
@@ -142,9 +145,12 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
         }
 
         boolean buoyant = dropz$buoyancyEnabled();
-        if (dropz$buoyant != buoyant) {
+        boolean lavaResistant = fireImmune();
+        if (dropz$buoyant != buoyant || dropz$lavaResistant != lavaResistant) {
             dropz$buoyant = buoyant;
+            dropz$lavaResistant = lavaResistant;
             body.getSpace().updateEntityBody(body, simulationBody -> {
+                simulationBody.setLavaPhysicsEnabled(lavaResistant);
                 simulationBody.setBuoyancyType(buoyant ? ElementRigidBody.BuoyancyType.WATER : ElementRigidBody.BuoyancyType.NONE);
                 simulationBody.activate();
             });
