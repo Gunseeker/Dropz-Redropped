@@ -1,0 +1,36 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "MIT"
+
+[[mods]]
+modId = "dropz"
+version = "${mod_version}"
+displayName = "Dropz: Redropped"
+authors = "Lazurite Team"
+description = "Dropz continuation with physics-based item drops."
+logoFile = "icon.png"
+
+[[mixins]]
+config = "dropz.mixins.json"
+
+[[dependencies.dropz]]
+modId = "neoforge"
+type = "required"
+versionRange = "[${neo_version},21.2)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.dropz]]
+modId = "minecraft"
+type = "required"
+versionRange = "[${minecraft_version}]"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.dropz]]
+modId = "rayon"
+type = "required"
+versionRange = "[${rayon_version}]"
+ordering = "AFTER"
+side = "BOTH"
+

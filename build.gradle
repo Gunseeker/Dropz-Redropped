@@ -1,61 +1,156 @@
 plugins {
-	id 'architectury-plugin' version "$architectury_plugin_version"
-	id 'dev.architectury.loom' version "$loom_version" apply false
-	id 'com.github.johnrengelman.shadow' version "$shadow_version"
-	id 'java'
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.150'
 }
 
-architectury {
-	minecraft = rootProject.minecraft_version
+group = 'dev.lazurite'
+version = mod_version
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
 }
 
-subprojects {
-	apply plugin: 'dev.architectury.loom'
-	apply plugin: 'architectury-plugin'
-	apply plugin: 'com.github.johnrengelman.shadow'
-	apply plugin: 'maven-publish'
+def rayonArtifacts = providers.gradleProperty('rayonArtifacts').orElse('../Rayon/build/libs')
+def rayon = "dev.lazurite:rayon-neoforge:${rayon_version}"
+def bullet = "com.github.stephengold:Libbulletjme:${libbulletjme_version}"
 
-	version "${mod_version}+${minecraft_version}"
-	group maven_group
+repositories {
+    mavenCentral()
+    ivy {
+        name = 'localRayonBuild'
+        url = uri(rayonArtifacts.get())
+        patternLayout {
+            artifact 'rayon-[revision].[ext]'
+        }
+        metadataSources {
+            artifact()
+        }
+        content {
+            includeModule('dev.lazurite', 'rayon-neoforge')
+        }
+    }
+}
 
-	archivesBaseName = rootProject.archivesBaseName + '-' + name
-	loom.silentMojangMappingsLicense()
+sourceSets {
+    gameTest
+}
 
-	repositories {
-		maven { url 'https://lazurite.dev/releases' }
-		maven { url 'https://maven.modmuss50.me' }
-	}
+dependencies {
+    implementation rayon
+    jarJar(rayon) {
+        version {
+            strictly "[${rayon_version}]"
+            prefer rayon_version
+        }
+    }
+    // Rayon supplies the Bullet runtime through its own Jar-in-Jar metadata.
+    compileOnly bullet
+    gameTestCompileOnly sourceSets.main.output
+    gameTestCompileOnly rayon
+    gameTestCompileOnly bullet
+}
 
-	dependencies {
-		minecraft "com.mojang:minecraft:$minecraft_version"
-		mappings loom.officialMojangMappings()
-	}
+neoForge {
+    version = neo_version
+    addModdingDependenciesTo sourceSets.gameTest
+    mods {
+        dropz_test {
+            sourceSet sourceSets.gameTest
+        }
+    }
+    runs {
+        gameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = file('run/gametest')
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.dropz_test]
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'dropz_test'
+        }
+        dedicatedSmokeServer {
+            server()
+            gameDirectory = file('run/dedicated-smoke')
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.dropz_test]
+            systemProperty 'dropz.dedicatedSmoke', 'true'
+            programArgument '--nogui'
+        }
+        dedicatedSmokeClient {
+            client()
+            gameDirectory = file('run/loopback-client')
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.dropz_test]
+            systemProperty 'dropz.dedicatedSmoke', 'true'
+            programArguments.addAll('--quickPlayMultiplayer', '127.0.0.1:25594')
+        }
+        clientSmoke {
+            client()
+            gameDirectory = file('run/client-smoke')
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.dropz_test]
+            systemProperty 'dropz.clientSmoke', 'true'
+            programArguments.addAll('--quickPlaySingleplayer', 'dropz-smoke')
+        }
+    }
+}
 
-	java {
-		toolchain {
-			languageVersion = JavaLanguageVersion.of(17)
-		}
+tasks.named('processResources', ProcessResources) {
+    inputs.properties(mod_version: mod_version, minecraft_version: minecraft_version, neo_version: neo_version, rayon_version: rayon_version)
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand mod_version: mod_version, minecraft_version: minecraft_version, neo_version: neo_version, rayon_version: rayon_version
+    }
+}
 
-		withSourcesJar()
-	}
+tasks.named('jar', Jar) {
+    from('LICENSE') { into 'META-INF' }
+}
 
-	publishing {
-		repositories {
-			maven {
-				name 'Lazurite'
-				url 'https://lazurite.dev/releases'
-				credentials(PasswordCredentials)
-				authentication {
-					register("basic", BasicAuthentication)
-				}
-			}
-		}
+def installGameTestMod = tasks.register('installGameTestMod', Copy) {
+    from tasks.named('jar')
+    into layout.projectDirectory.dir('run/gametest/mods')
+}
+tasks.named('runGameTestServer') {
+    dependsOn installGameTestMod
+}
 
-		publications {
-			"$name"(MavenPublication) {
-				artifactId = archivesBaseName
-				from components.java
-			}
-		}
-	}
+def prepareClientSmokeWorld = tasks.register('prepareClientSmokeWorld', Copy) {
+    from layout.projectDirectory.dir('run/gametest/world')
+    into layout.projectDirectory.dir('run/client-smoke/saves/dropz-smoke')
+    exclude 'session.lock', 'playerdata/**', 'stats/**', 'advancements/**'
+    dependsOn tasks.named('runGameTestServer')
+}
+def installClientSmokeMod = tasks.register('installClientSmokeMod', Copy) {
+    from tasks.named('jar')
+    into layout.projectDirectory.dir('run/client-smoke/mods')
+}
+tasks.named('runClientSmoke') {
+    dependsOn prepareClientSmokeWorld, installClientSmokeMod
+}
+
+def installDedicatedSmokeMod = tasks.register('installDedicatedSmokeMod', Copy) {
+    from tasks.named('jar')
+    into layout.projectDirectory.dir('run/dedicated-smoke/mods')
+    doLast {
+        file('run/dedicated-smoke/server.properties').text = '''
+server-ip=127.0.0.1
+server-port=25594
+online-mode=false
+enforce-secure-profile=false
+level-type=minecraft:flat
+generate-structures=false
+spawn-protection=0
+view-distance=5
+simulation-distance=5
+'''.stripIndent().trim() + System.lineSeparator()
+    }
+}
+
+def installLoopbackClientMod = tasks.register('installLoopbackClientMod', Copy) {
+    from tasks.named('jar')
+    into layout.projectDirectory.dir('run/loopback-client/mods')
+}
+tasks.named('runDedicatedSmokeServer') {
+    dependsOn installDedicatedSmokeMod
+}
+tasks.named('runDedicatedSmokeClient') {
+    dependsOn installLoopbackClientMod
 }

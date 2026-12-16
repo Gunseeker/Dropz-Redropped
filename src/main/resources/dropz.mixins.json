@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.lazurite.dropz.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "common.ItemEntityMixin",
+    "common.PlayerMixin",
+    "common.access.ItemEntityAccess"
+  ],
+  "client": [
+    "client.EntityDistanceMixin",
+    "client.EntityShadowMixin",
+    "client.ItemEntityRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

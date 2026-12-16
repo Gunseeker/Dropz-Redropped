@@ -1,0 +1,63 @@
+package dev.lazurite.dropz.mixin.client;
+
+import com.jme3.math.Quaternion;
+import com.mojang.blaze3d.vertex.PoseStack;
+import dev.lazurite.dropz.util.ItemStorage;
+import dev.lazurite.rayon.api.EntityPhysicsElement;
+import dev.lazurite.rayon.impl.Rayon;
+import dev.lazurite.rayon.impl.bullet.math.Convert;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.ItemEntityRenderer;
+import net.minecraft.client.renderer.entity.ItemRenderer;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemDisplayContext;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(ItemEntityRenderer.class)
+abstract class ItemEntityRendererMixin extends EntityRenderer<ItemEntity> {
+    @Shadow @Final private ItemRenderer itemRenderer;
+
+    protected ItemEntityRendererMixin(EntityRendererProvider.Context context) {
+        super(context);
+    }
+
+    @Inject(method = "render(Lnet/minecraft/world/entity/item/ItemEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+            at = @At("HEAD"), cancellable = true)
+    private void dropz$renderPhysicsItem(ItemEntity item, float yaw, float tickDelta, PoseStack pose,
+                                        MultiBufferSource buffers, int light, CallbackInfo callback) {
+        if (!Rayon.isSimulated(item)) {
+            return;
+        }
+
+        var stack = item.getItem();
+        var element = EntityPhysicsElement.get(item);
+        var rotation = Convert.toMinecraft(element.getPhysicsRotation(new Quaternion(), tickDelta));
+        var box = ((ItemStorage) item).getBox();
+        var model = itemRenderer.getModel(stack, item.level(), null, item.getId());
+        var translation = model.getTransforms().getTransform(ItemDisplayContext.GROUND).translation;
+
+        pose.pushPose();
+        try {
+            pose.mulPose(rotation);
+            pose.translate(-translation.x(), -translation.y(), -translation.z());
+            if (stack.getItem() instanceof BlockItem && box != null) {
+                pose.translate(0, 0.125f - box.getYExtent() * 0.5f, 0);
+            }
+            itemRenderer.render(stack, ItemDisplayContext.GROUND, false, pose, buffers, light, OverlayTexture.NO_OVERLAY, model);
+        } finally {
+            pose.popPose();
+        }
+        super.render(item, yaw, tickDelta, pose, buffers, light);
+        callback.cancel();
+    }
+}
+
