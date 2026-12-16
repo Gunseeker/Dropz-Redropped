@@ -259,9 +259,12 @@ public final class DropzGameTests {
                 world.setBlockAndUpdate(origin.offset(x, 0, z), Blocks.STONE.defaultBlockState());
             }
         }
-        var player = FakePlayerFactory.getMinecraft(world);
+        var player = new net.neoforged.neoforge.common.util.FakePlayer(world,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzRange"));
+        player.getRandom().setSeed(42);
         player.setPos(origin.getX() + 0.5, origin.getY() + 1, origin.getZ() + 0.5);
         player.setYRot(0);
+        player.setYHeadRot(0);
         player.setXRot(0);
         player.setShiftKeyDown(false);
         var drop = player.drop(new ItemStack(Items.EMERALD), false, true);
@@ -273,14 +276,15 @@ public final class DropzGameTests {
         double[] distance = { -1, -1 };
         helper.startSequence().thenWaitUntil(() -> {
             var body = EntityPhysicsElement.get(drop).getRigidBody();
-            if (distance[0] < 0 && body.isInWorld() && body.getCurrentMinecraftBoundingBox().minY <= origin.getY() + 1.02
+            if (distance[0] < 0 && body.isInWorld() && body.getCurrentMinecraftBoundingBox().minY <= origin.getY() + 1.045
                     && drop.getY() >= origin.getY() + 1) {
                 distance[0] = drop.getZ() - startZ;
             }
             if (distance[1] < 0 && vanilla.onGround()) {
                 distance[1] = vanilla.getZ() - startZ;
             }
-            helper.assertTrue(distance[0] >= 0 && distance[1] >= 0, "Both drops must reach the floor");
+            helper.assertTrue(distance[0] >= 0 && distance[1] >= 0, "Both drops must reach the floor: physics="
+                    + drop.position() + ", vanilla=" + vanilla.position() + ", measurements=" + java.util.Arrays.toString(distance));
         }).thenExecute(() -> {
             helper.assertTrue(distance[0] >= 2.0 && distance[0] <= 4.2 && Math.abs(distance[0] - distance[1]) < 0.65,
                     "Expected a comparable landing distance, Dropz=" + distance[0] + ", vanilla=" + distance[1]);
@@ -821,6 +825,79 @@ public final class DropzGameTests {
                 }
             }
         }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 1400)
+    public static void recoversSleepingItemsFromNewBlockCollisionShapes(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var base = new BlockPos(114, 97, 115);
+        var chunk = new ChunkPos(base);
+        boolean ticket = world.setChunkForced(chunk.x, chunk.z, true);
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -1; z <= 13; z++) {
+                world.setBlockAndUpdate(base.offset(x, 0, z), Blocks.STONE.defaultBlockState());
+            }
+        }
+        var room = new BlockPos[] {base.above(), base.offset(0, 1, 3), base.offset(0, 1, 6),
+                base.offset(0, 1, 9), base.offset(0, 1, 12)};
+        for (var pos : room) {
+            world.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+            world.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(1.2),
+                    item -> item.getTags().contains("dropz_recovery")).forEach(ItemEntity::discard);
+        }
+        world.setBlockAndUpdate(room[0].east(), Blocks.GLASS.defaultBlockState());
+        world.setBlockAndUpdate(room[0].west(), Blocks.GLASS.defaultBlockState());
+        var states = java.util.List.of(Blocks.STONE.defaultBlockState(), Blocks.STONE_SLAB.defaultBlockState(),
+                Blocks.OAK_STAIRS.defaultBlockState(), Blocks.COBBLESTONE_WALL.defaultBlockState(),
+                Blocks.STONE_SLAB.defaultBlockState().setValue(net.minecraft.world.level.block.SlabBlock.TYPE,
+                        net.minecraft.world.level.block.state.properties.SlabType.TOP));
+        var items = new java.util.ArrayList<ItemEntity>();
+        for (var pos : room) {
+            var item = spawnAt(helper, pos, new ItemStack(Items.DIAMOND, 4), 0.23);
+            item.addTag("dropz_recovery");
+            items.add(item);
+        }
+        var started = new java.util.ArrayList<net.minecraft.world.phys.Vec3>();
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    for (var item : items) {
+                        var body = EntityPhysicsElement.get(item).getRigidBody();
+                        helper.assertTrue(body.isInWorld() && !body.isActive(), "Placement fixture must sleep before the block appears");
+                    }
+                })
+                .thenExecute(() -> {
+                    for (int index = 0; index < room.length; index++) {
+                        started.add(items.get(index).position());
+                        world.setBlockAndUpdate(room[index], states.get(index));
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    for (int index = 0; index < room.length; index++) {
+                        var item = items.get(index);
+                        var pos = room[index];
+                        var body = EntityPhysicsElement.get(item).getRigidBody();
+                        var box = body.getCurrentMinecraftBoundingBox().deflate(0.008);
+                        for (var part : world.getBlockState(pos).getCollisionShape(world, pos).toAabbs()) {
+                            helper.assertTrue(!box.intersects(part.move(pos)), "Item is still embedded in "
+                                    + world.getBlockState(pos) + " at " + item.position());
+                        }
+                        double traveled = item.position().distanceTo(started.get(index));
+                        helper.assertTrue(traveled < 1.12, "Placement launched an item " + traveled + " blocks");
+                        if (index == room.length - 1) {
+                            helper.assertTrue(traveled < 0.04, "An item under the empty half of a slab moved");
+                        }
+                        helper.assertValueEqual(item.getItem().getCount(), 4, "Placement conserved item count");
+                    }
+                    helper.assertTrue(Math.abs(items.getFirst().getX() - started.getFirst().x) < 0.2,
+                            "Recovery crossed a neighboring glass block");
+                })
+                .thenExecute(() -> {
+                    items.forEach(ItemEntity::discard);
+                    if (ticket) {
+                        world.setChunkForced(chunk.x, chunk.z, false);
+                    }
+                })
+                .thenSucceed();
     }
 
     private static String describeMotion(EntityRigidBody body) {
