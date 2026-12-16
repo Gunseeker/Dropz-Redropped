@@ -1,44 +1,48 @@
-# Dropz: Redropped
+# Dropz: Redropped 1.1.0-alpha
 
-Dropz: Redropped continues Lazurite's Dropz for Minecraft 1.21.1 on NeoForge. Dropped items use Rayon rigid bodies, rest on the ground, and can be thrown farther by sneaking while dropping them.
+Dropz: Redropped continues Lazurite's Dropz for Minecraft 1.21.1 on NeoForge. Dropped stacks use Rayon rigid bodies and react to terrain and water.
 
 ## Install
 
-Use Java 21 and NeoForge 21.1.268 or a later 21.1.x build. Put the Dropz: Redropped JAR in the client and server mods folders. It bundles Rayon 1.8.0 and Rayon's Bullet binding through NeoForge Jar-in-Jar. Compatible clients negotiate Dropz physics on each connection. Clients connecting to servers that lack the Dropz channel use vanilla item behavior.
+Use Java 21 and NeoForge 21.1.268 or a later 21.1.x build. Install the single `Dropz-Redropped-1.1.0-alpha+mc1.21.1.jar` in each client and server mods folder. It bundles Rayon 1.8.1 and its native Bullet dependencies through NeoForge Jar-in-Jar. Clients connecting to servers without Dropz use vanilla drop controls.
 
-## Build locally
+## Controls and settings
 
-Build the NeoForge branch of the [Rayon repository](https://github.com/Gunseeker/Rayon) first. The Dropz build uses the binary `rayon-1.8.0+1.21.1.jar` from `../Rayon/build/libs`. Override the directory with `-PrayonArtifacts=/path/to/build/libs` when using a different checkout. Keep the filename created by Rayon. Run the Gradle wrapper with a Java 21 JDK.
+Use the configured Minecraft **Drop**, **Sneak**, and **Use Item** controls. Normal drops are immediate and repeat while held. The vanilla entire-stack modifier also works with a charged throw. Hold Drop while sneaking, then release to throw at one of five strengths. Level 4 matches the previous immediate sneak throw and level 5 reaches 125%. If the host disables charging, sneaking performs a level 4 throw immediately.
+
+Open **Dropz Settings** from the pause menu or the NeoForge Mods screen. The menu has Throwing, Pickup, and Physics tabs. Personal settings can be changed on a compatible server. Gameplay settings in the menu are editable from the main menu or the singleplayer host.
+
+| Scope | Setting | Default |
+| --- | --- | --- |
+| Host | Normal Drop Strength | 1.0 |
+| Host | Sneaking Throws | On |
+| Host | Charged Throwing | On |
+| Host | Charge Tick Interval | 5 ticks (0.25 seconds) |
+| Personal | Show Charge Indicator | On |
+| Personal | Play Charge Sounds | On |
+| Personal | Pickup Mode | Automatic (Vanilla) |
+| Host | Allow Personal Pickup Modes | On |
+| Host | Combine Items | On |
+| Host | Item Buoyancy | On |
+
+Pickup modes include Automatic, Sneak to Pick Up, Right-Click to Pick Up, and Sneak or Right-Click to Pick Up. Using the configured Use Item control aims at a drop's physical collider. The server checks reach, solid blocks, ownership, pickup delay, and inventory capacity.
+
+Dedicated hosts can edit `config/dropz.json` before startup. Gameplay fields are `normalDropStrength`, `enableSneakingThrows`, `enableChargedThrowing`, `chargeTickInterval`, `allowPersonalPickupModes`, `doItemCombination`, and `doBuoyancy`. The original combination and buoyancy keys are preserved. An old `yeetMultiplier` of zero migrates to disabled sneak throws. Positive legacy multipliers are retained in the file for reference, and the five fixed throw levels use the original default strength. Personal settings live in `config/dropz-client.json`.
+
+## Build and test locally
+
+Build the NeoForge branch of the [Rayon repository](https://github.com/Gunseeker/Rayon) first. Dropz resolves `rayon-1.8.1+1.21.1.jar` from `../Rayon/build/libs`. Use `-PrayonArtifacts=/path/to/build/libs` to select a different checkout. Run the wrapper with a Java 21 JDK.
 
 ```sh
 ./gradlew clean build
-```
-
-The installable JAR is `build/libs/dropz-redropped-2.3.0+1.21.1.jar`.
-
-## Test the packaged mod
-
-```sh
 ./gradlew runGameTestServer
 ./gradlew runClientSmoke
 ```
 
-The headless GameTest server checks falling and pickup, collision merging and component equality, and regular and sneak throws. The graphical smoke test opens a disposable integrated world and checks item state, model transport, tracking, and cleanup. Both launch the built Dropz JAR from a dedicated mods folder with a development-only test fixture.
+The installable JAR is `build/libs/Dropz-Redropped-1.1.0-alpha+mc1.21.1.jar`. The GameTest server covers item lifecycle, stacking, chunk reload, water, high-speed terrain contact, drop calibration, charge validation, and pickup. The graphical integrated test uses the packaged JAR to check rendered item geometry, charging feedback, and settings.
 
-For a separate dedicated-server and client test, start `./gradlew runDedicatedSmokeServer`, wait until it is ready, then run `./gradlew runDedicatedSmokeClient` in another terminal. This test uses an isolated, offline development server bound to `127.0.0.1:25594`. It shuts down after the test client disconnects.
+For the dedicated smoke test, start `./gradlew runDedicatedSmokeServer`, wait until it is ready, then run `./gradlew runDedicatedSmokeClient`. The development server listens on `127.0.0.1:25594` and shuts down after the test client disconnects. On Windows use `gradlew.bat`.
 
-Use `gradlew.bat` on Windows.
-
-## Configuration
-
-Dropz reads `config/dropz.json` on startup. The legacy settings keep their names and defaults.
-
-| Key | Default |
-| --- | --- |
-| `yeetMultiplier` | `1.0` |
-| `doItemCombination` | `true` |
-| `doBuoyancy` | `true` |
-
-Block item geometry is uploaded from compatible clients when the model is available. Rayon currently stores the server model by item type within a level, so items of that type with different component-driven models can share a collider. Servers use the default body shape while model data is unavailable.
+Rayon stores uploaded server collider geometry by base item type. Component-driven items can use different visual pivots on the client and share a collider on the server. The server uses a fallback shape until model data arrives.
 
 Dropz and Rayon retain their original MIT notices. The bundled Rayon JAR includes the Libbulletjme and Bullet notices.

@@ -5,11 +5,13 @@ import dev.lazurite.dropz.Dropz;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
 import dev.lazurite.rayon.impl.Rayon;
 import dev.lazurite.rayon.impl.model.ModelPatterns;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -18,8 +20,11 @@ import java.util.concurrent.TimeUnit;
 
 final class DropzDedicatedSmoke {
     private long started;
+    private ServerPlayer player;
     private ItemEntity item;
     private double surfaceY;
+    private boolean settled;
+    private boolean maximumThrow;
     private boolean passed;
 
     static void register() {
@@ -28,6 +33,7 @@ final class DropzDedicatedSmoke {
         bus.addListener(smoke::start);
         bus.addListener(smoke::login);
         bus.addListener(smoke::tick);
+        bus.addListener(smoke::toss);
     }
 
     private void start(ServerStartedEvent event) {
@@ -35,12 +41,12 @@ final class DropzDedicatedSmoke {
     }
 
     private void login(PlayerEvent.PlayerLoggedInEvent event) {
-        if (item != null) {
+        if (item != null || !(event.getEntity() instanceof ServerPlayer joined)) {
             return;
         }
-        var player = event.getEntity();
-        var level = player.level();
-        var floor = player.blockPosition().offset(0, -1, 3);
+        player = joined;
+        var level = player.serverLevel();
+        var floor = player.blockPosition().offset(0, -1, 2);
         level.setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
         surfaceY = floor.getY() + 1;
         item = new ItemEntity(level, floor.getX() + 0.5, floor.getY() + 3, floor.getZ() + 0.5,
@@ -49,24 +55,40 @@ final class DropzDedicatedSmoke {
         if (!level.addFreshEntity(item)) {
             throw new IllegalStateException("Could not add the dedicated Dropz item fixture");
         }
+        player.getInventory().setItem(0, new ItemStack(Items.CLAY_BALL, 5));
+        player.inventoryMenu.broadcastFullState();
+    }
+
+    private void toss(ItemTossEvent event) {
+        if (event.getPlayer() == player && event.getEntity().getItem().is(Items.CLAY_BALL)) {
+            float speed = EntityPhysicsElement.get(event.getEntity()).getRigidBody().getLinearVelocity(new Vector3f()).length();
+            if (Math.abs(speed - 20f) < 0.01f && event.getEntity().getItem().getCount() == 1) {
+                if (maximumThrow) {
+                    throw new IllegalStateException("Duplicate maximum charge on the dedicated server");
+                }
+                maximumThrow = true;
+            }
+        }
     }
 
     private void tick(ServerTickEvent.Post event) {
-        if (!passed && Rayon.isSimulated(item)) {
+        if (!settled && Rayon.isSimulated(item)) {
             var position = EntityPhysicsElement.get(item).getPhysicsLocation(new Vector3f(), 1);
             if (position.y >= surfaceY && position.y < surfaceY + 0.5
                     && ModelPatterns.getItem(item.level(), Items.OAK_SLAB) != null) {
-                passed = true;
-                Dropz.LOGGER.info("DROPZ DEDICATED SMOKE PASS: loopback player, model upload, and item collision");
+                settled = true;
+                item.setNoPickUpDelay();
             }
         }
 
+        if (!passed && settled && maximumThrow && item.isRemoved() && player.getInventory().countItem(Items.OAK_SLAB) >= 1) {
+            passed = true;
+            Dropz.LOGGER.info("DROPZ DEDICATED SMOKE PASS: model-derived collision, maximum charged throw, and validated right-click pickup");
+        }
         if (passed && event.getServer().getPlayerList().getPlayerCount() == 0) {
-            item.discard();
             event.getServer().halt(false);
         } else if (System.nanoTime() - started > TimeUnit.SECONDS.toNanos(150)) {
-            throw new IllegalStateException("Dropz dedicated smoke did not finish");
+            throw new IllegalStateException("Dropz dedicated smoke did not finish. Settled=" + settled + ", charged=" + maximumThrow + ", pickup=" + passed);
         }
     }
 }
-

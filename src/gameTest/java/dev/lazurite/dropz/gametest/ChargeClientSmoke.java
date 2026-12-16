@@ -35,6 +35,8 @@ final class ChargeClientSmoke {
     };
     private int step;
     private int maximumTicks;
+    private int normalHoldTicks;
+    private int releasedTicks;
 
     boolean tick(Minecraft client) {
         if (DropzNetwork.serverRules() == null) {
@@ -45,12 +47,14 @@ final class ChargeClientSmoke {
             NeoForge.EVENT_BUS.addListener(sound);
             NeoForge.EVENT_BUS.addListener(gui);
             var server = client.getSingleplayerServer();
-            var playerId = player.getUUID();
-            server.execute(() -> {
-                var host = server.getPlayerList().getPlayer(playerId);
-                host.getInventory().setItem(0, new ItemStack(Items.CLAY_BALL, 5));
-                host.inventoryMenu.broadcastFullState();
-            });
+            if (server != null) {
+                var playerId = player.getUUID();
+                server.execute(() -> {
+                    var host = server.getPlayerList().getPlayer(playerId);
+                    host.getInventory().setItem(0, new ItemStack(Items.CLAY_BALL, 5));
+                    host.inventoryMenu.broadcastFullState();
+                });
+            }
             player.getInventory().selected = 0;
             step++;
         } else if (step == 1 && player.getMainHandItem().is(Items.CLAY_BALL)) {
@@ -79,8 +83,25 @@ final class ChargeClientSmoke {
             NeoForge.EVENT_BUS.unregister(sound);
             NeoForge.EVENT_BUS.unregister(gui);
             Dropz.LOGGER.info("DROPZ CHARGE SMOKE PASS: mapped input, rendered charge levels, five rising ticks, and authoritative inventory");
+            client.options.keyDrop.setDown(true);
+            KeyMapping.click(client.options.keyDrop.getKey());
+            step++;
+        } else if (step == 4 && ++normalHoldTicks >= 13) {
+            int count = player.getMainHandItem().getCount();
+            if (ClientThrowing.level() != 0 || count < 1 || count > 2) {
+                throw new IllegalStateException("Normal held Drop must repeat individual drops without charging, count=" + count);
+            }
+            client.options.keyDrop.setDown(false);
+            step++;
+        } else if (step == 5 && ++releasedTicks >= 4) {
+            if (!player.drop(true)) {
+                throw new IllegalStateException("Vanilla entire-stack drop did not remove the remaining stack");
+            }
+            step++;
+        } else if (step == 6 && player.getMainHandItem().isEmpty()) {
+            Dropz.LOGGER.info("DROPZ NORMAL INPUT SMOKE PASS: immediate drop, held-repeat drops, and vanilla entire-stack action");
             step++;
         }
-        return step == 4;
+        return step == 7;
     }
 }

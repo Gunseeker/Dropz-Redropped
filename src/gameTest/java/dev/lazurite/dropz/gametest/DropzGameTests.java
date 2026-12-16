@@ -618,6 +618,37 @@ public final class DropzGameTests {
         player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, item.position());
     }
 
+    @GameTest(template = "empty")
+    public static void migratesGameplayRulesAndHonorsHostPickupPolicy(GameTestHelper helper) {
+        var legacy = com.google.gson.JsonParser.parseString("""
+                {"yeetMultiplier":0,"doItemCombination":false,"doBuoyancy":false,"unrelated":"preserve"}
+                """).getAsJsonObject();
+        var migrated = dev.lazurite.dropz.util.Config.Gameplay.read(legacy);
+        helper.assertTrue(!migrated.enableSneakingThrows() && !migrated.doItemCombination() && !migrated.doBuoyancy(),
+                "Legacy disabled settings must migrate");
+        helper.assertValueEqual(migrated.chargeTickInterval(), 5, "Legacy migration gives the default tick interval");
+        helper.assertValueEqual(migrated.normalDropStrength(), 1f, "Legacy migration gives the calibrated normal drop");
+
+        var host = dev.lazurite.dropz.util.Config.gameplay();
+        var restricted = new dev.lazurite.dropz.util.Config.Gameplay(host.normalDropStrength(), host.enableSneakingThrows(),
+                host.enableChargedThrowing(), host.chargeTickInterval(), host.doItemCombination(), host.doBuoyancy(), false);
+        var world = helper.getLevel();
+        var player = new net.neoforged.neoforge.common.util.FakePlayer(world,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzRulesTest"));
+        try {
+            helper.assertTrue(dev.lazurite.dropz.util.Config.save(restricted), "Could not apply the fixture's host policy");
+            ServerPickup.setPreference(player, PickupMode.RIGHT_CLICK);
+            var item = spawn(helper, new BlockPos(2, 2, 2), new ItemStack(Items.GRAVEL, 3));
+            item.playerTouch(player);
+            helper.assertTrue(item.isRemoved(), "Host pickup policy must force automatic pickup");
+            helper.assertValueEqual(player.getInventory().countItem(Items.GRAVEL), 3, "Automatic count with host lock");
+        } finally {
+            dev.lazurite.dropz.util.Config.save(host);
+            NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
+        }
+        helper.succeed();
+    }
+
     private static String describeMotion(EntityRigidBody body) {
         return body.getPhysicsLocation(new Vector3f()) + " state=" + body.getActivationState()
                 + " timer=" + body.getDeactivationTime() + " velocity=" + body.getLinearVelocity(new Vector3f())

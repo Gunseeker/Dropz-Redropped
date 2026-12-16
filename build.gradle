@@ -100,7 +100,15 @@ tasks.named('processResources', ProcessResources) {
     }
 }
 
+tasks.named('processGameTestResources', ProcessResources) {
+    inputs.property('mod_version', mod_version)
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand mod_version: mod_version
+    }
+}
+
 tasks.named('jar', Jar) {
+    archiveFileName = "Dropz-Redropped-${mod_version}+mc${minecraft_version}.jar"
     from('LICENSE') { into 'META-INF' }
 }
 

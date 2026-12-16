@@ -10,7 +10,7 @@ displayName = "Dropz Game Tests"
 [[dependencies.dropz_test]]
 modId = "dropz"
 type = "required"
-versionRange = "[2.3,)"
+versionRange = "[${mod_version}]"
 ordering = "AFTER"
 side = "BOTH"
 
