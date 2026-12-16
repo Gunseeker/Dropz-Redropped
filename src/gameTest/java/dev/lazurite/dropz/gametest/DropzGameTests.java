@@ -165,10 +165,17 @@ public final class DropzGameTests {
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(flatBody.isInWorld() && blockBody.isInWorld(), "Water bodies not added"))
                 .thenExecute(() -> flatBody.getSpace().updateEntityBody(flatBody, body ->
-                        body.setAngularVelocity(new Vector3f(3, 5, 2))))
-                .thenWaitUntil(() -> helper.assertTrue(flatBody.getWaterImmersion() > 0.2f && blockBody.getWaterImmersion() > 0.2f,
-                        "Both items must enter water"))
-                .thenIdle(140)
+                {
+                    body.setPhysicsRotation(new Quaternion().fromAngles(0.77f, 0.15f, 0.2f));
+                    body.setLinearVelocity(new Vector3f(0.7f, -13, 0));
+                    body.setAngularVelocity(new Vector3f(3, 5, 2));
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(flatBody.getWaterImmersion() > 0.3f,
+                        "Fast angled entry must reach the water"))
+                .thenIdle(2)
+                .thenExecute(() -> helper.assertTrue(flatBody.getAngularVelocity(new Vector3f()).length() > 2.35f,
+                        "High-speed entry lost angular momentum too early"))
+                .thenIdle(155)
                 .thenWaitUntil(() -> {
                     assertFloating(helper, flat, pool.getY() + 2 + 8 / 9d);
                     assertFloating(helper, block, pool.getY() + 2 + 8 / 9d);
