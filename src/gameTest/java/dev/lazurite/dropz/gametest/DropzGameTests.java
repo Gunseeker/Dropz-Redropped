@@ -742,6 +742,22 @@ public final class DropzGameTests {
                 })
                 .thenIdle(20)
                 .thenExecute(() -> {
+                    for (int x = 1; x < 10; x++) {
+                        for (int z = 1; z < 4; z++) {
+                            for (int y = 1; y <= 3; y++) {
+                                world.setBlockAndUpdate(pool.offset(x, y, z), Blocks.AIR.defaultBlockState());
+                            }
+                        }
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(body.getLavaImmersion() == 0 && customBody.getLavaImmersion() == 0
+                                    && immune.getY() < pool.getY() + 1.25 && modded.getY() < pool.getY() + 1.25,
+                            "Items should leave the drained lava and land on the floor");
+                    helper.assertTrue(immune.getY() >= pool.getY() + 1 && modded.getY() >= pool.getY() + 1,
+                            "Both fire-resistant stacks must still be supported by terrain");
+                })
+                .thenExecute(() -> {
                     immune.discard();
                     modded.discard();
                     if (ticket) {
@@ -987,10 +1003,13 @@ public final class DropzGameTests {
                     helper.assertTrue(player.getInventory().countItem(Items.DIAMOND) == 0 && player.getX() > initialPusherX + 2.3,
                             "Use-mode contact interfered with player movement or collected the stack");
                 })
+                .thenIdle(80)
+                .thenExecute(carrier::discard)
+                .thenWaitUntil(() -> helper.assertTrue(riding.getY() < platformY - 0.5,
+                        "A stack must fall when its entity support disappears"))
                 .thenExecute(() -> {
                     items.forEach(ItemEntity::discard);
                     riding.discard();
-                    carrier.discard();
                     for (var pusher : pushers) {
                         if (pusher != player) {
                             pusher.discard();

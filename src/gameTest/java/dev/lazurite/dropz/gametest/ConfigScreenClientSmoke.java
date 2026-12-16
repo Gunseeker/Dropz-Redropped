@@ -42,6 +42,9 @@ final class ConfigScreenClientSmoke {
             phase++;
         } else if (phase == 3) {
             var buoyancy = toggle("buoyancy");
+            if (!toggle("entity_interactions").active || !toggle("projectile_interactions").active) {
+                throw new IllegalStateException("Local hosts must be able to edit both interaction settings");
+            }
             buoyancy.onPress();
             button("reset").onPress();
             buoyancy = toggle("buoyancy");
@@ -51,10 +54,18 @@ final class ConfigScreenClientSmoke {
             if (original.doBuoyancy()) {
                 buoyancy.onPress();
             }
+            if (original.enableEntityInteractions()) {
+                toggle("entity_interactions").onPress();
+            }
+            if (original.enableProjectileInteractions()) {
+                toggle("projectile_interactions").onPress();
+            }
             screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
                     .filter(candidate -> candidate.getMessage().equals(CommonComponents.GUI_DONE)).findFirst().orElseThrow().onPress();
             var loaded = Config.Gameplay.read(Config.readDocument(Config.getPath()));
-            if (client.screen != null || loaded.doBuoyancy() == original.doBuoyancy() || !Config.gameplay().equals(loaded)) {
+            if (client.screen != null || loaded.doBuoyancy() == original.doBuoyancy() || !Config.gameplay().equals(loaded)
+                    || loaded.enableEntityInteractions() == original.enableEntityInteractions()
+                    || loaded.enableProjectileInteractions() == original.enableProjectileInteractions()) {
                 throw new IllegalStateException("Saving the settings did not update the active and persisted gameplay values");
             }
             phase++;

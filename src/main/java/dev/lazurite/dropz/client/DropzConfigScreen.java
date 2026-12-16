@@ -30,6 +30,8 @@ public final class DropzConfigScreen extends Screen {
     private boolean mergeItems;
     private boolean buoyancy;
     private boolean allowPersonalPickup;
+    private boolean entityInteractions;
+    private boolean projectileInteractions;
 
     private boolean showCharge;
     private boolean chargeSounds;
@@ -114,6 +116,8 @@ public final class DropzConfigScreen extends Screen {
     private void physics() {
         toggle("combine_items", mergeItems, editGameplay, value -> mergeItems = value);
         toggle("buoyancy", buoyancy, editGameplay, value -> buoyancy = value);
+        toggle("entity_interactions", entityInteractions, editGameplay, value -> entityInteractions = value);
+        toggle("projectile_interactions", projectileInteractions, editGameplay, value -> projectileInteractions = value);
     }
 
     private void toggle(String key, boolean current, boolean enabled, java.util.function.Consumer<Boolean> onChange) {
@@ -176,6 +180,8 @@ public final class DropzConfigScreen extends Screen {
                 if (editGameplay) {
                     mergeItems = gameplay.doItemCombination();
                     buoyancy = gameplay.doBuoyancy();
+                    entityInteractions = gameplay.enableEntityInteractions();
+                    projectileInteractions = gameplay.enableProjectileInteractions();
                 }
             }
         }
@@ -185,8 +191,7 @@ public final class DropzConfigScreen extends Screen {
 
     private void save() {
         if (editGameplay && !Config.save(new Config.Gameplay(normalStrength, sneakingThrows, chargedThrowing, chargeInterval,
-                mergeItems, buoyancy, allowPersonalPickup, Config.gameplay().enableEntityInteractions(),
-                Config.gameplay().enableProjectileInteractions()))) {
+                mergeItems, buoyancy, allowPersonalPickup, entityInteractions, projectileInteractions))) {
             saveFailed = true;
             return;
         }
@@ -205,6 +210,8 @@ public final class DropzConfigScreen extends Screen {
         mergeItems = value.doItemCombination();
         buoyancy = value.doBuoyancy();
         allowPersonalPickup = value.allowPersonalPickupModes();
+        entityInteractions = value.enableEntityInteractions();
+        projectileInteractions = value.enableProjectileInteractions();
     }
 
     private void setPreferences(ClientConfig.Preferences value) {

@@ -31,5 +31,9 @@
   "dropz.config.combine_items": "Combine Items",
   "dropz.config.combine_items.tooltip": "Host setting. Matching stacks may combine when they collide.",
   "dropz.config.buoyancy": "Item Buoyancy",
-  "dropz.config.buoyancy.tooltip": "Host setting. Water supports floating items. Water resistance still applies when buoyancy is off."
+  "dropz.config.buoyancy.tooltip": "Host setting. Water supports floating items, and lava supports fire-resistant items. Fluid resistance still applies when buoyancy is off.",
+  "dropz.config.entity_interactions": "Enable Entity Interactions",
+  "dropz.config.entity_interactions.tooltip": "Host setting. Players, mobs, boats and minecarts can move and support dropped items.",
+  "dropz.config.projectile_interactions": "Enable Projectile Interactions",
+  "dropz.config.projectile_interactions.tooltip": "Host setting. Arrows and thrown projectiles move items on contact. Wind charges keep their normal explosion behavior."
 }
