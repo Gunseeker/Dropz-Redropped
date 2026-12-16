@@ -1,6 +1,6 @@
 package dev.lazurite.dropz.mixin.client;
-
 import com.jme3.math.Quaternion;
+import com.jme3.math.Vector3f;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.lazurite.dropz.util.ItemStorage;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
@@ -13,7 +13,6 @@ import net.minecraft.client.renderer.entity.ItemEntityRenderer;
 import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemDisplayContext;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -42,15 +41,17 @@ abstract class ItemEntityRendererMixin extends EntityRenderer<ItemEntity> {
         var element = EntityPhysicsElement.get(item);
         var rotation = Convert.toMinecraft(element.getPhysicsRotation(new Quaternion(), tickDelta));
         var box = ((ItemStorage) item).getBox();
-        var model = itemRenderer.getModel(stack, item.level(), null, item.getId());
-        var translation = model.getTransforms().getTransform(ItemDisplayContext.GROUND).translation;
+        var model = itemRenderer.getModel(stack, item.level(), null, 0);
 
         pose.pushPose();
         try {
             pose.mulPose(rotation);
-            pose.translate(-translation.x(), -translation.y(), -translation.z());
-            if (stack.getItem() instanceof BlockItem && box != null) {
-                pose.translate(0, 0.125f - box.getYExtent() * 0.5f, 0);
+            if (box != null) {
+                var center = box.getCenter(new Vector3f());
+                pose.translate(-center.x, -center.y, -center.z);
+            } else {
+                var translation = model.getTransforms().getTransform(ItemDisplayContext.GROUND).translation;
+                pose.translate(-translation.x(), -translation.y(), -translation.z());
             }
             itemRenderer.render(stack, ItemDisplayContext.GROUND, false, pose, buffers, light, OverlayTexture.NO_OVERLAY, model);
         } finally {

@@ -9,7 +9,7 @@ final class DropzClient {
     private DropzClient() {}
 
     static void initialize() {
-        ShapeGenerator.setClientCapture(stack -> ClientModelCapture.captureItem(stack, null));
+        ShapeGenerator.setClientCapture(ClientModelCapture::captureGroundItem);
     }
 
     static boolean serverSupportsDropz() {

@@ -9,6 +9,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.tags.FluidTags;
@@ -19,17 +20,26 @@ import net.neoforged.neoforge.event.VanillaGameEvent;
 
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 @Mod("dropz_test")
 @GameTestHolder("dropz_test")
 @PrefixGameTestTemplate(false)
 public final class DropzGameTests {
-    public DropzGameTests() {
+    private static final DeferredRegister.Items TEST_ITEMS = DeferredRegister.createItems("dropz_test");
+    static final Supplier<Item> OFFSET_PROBE = TEST_ITEMS.registerSimpleItem("offset_probe");
+
+    public DropzGameTests(IEventBus modBus) {
+        TEST_ITEMS.register(modBus);
         if (FMLEnvironment.dist.isClient() && Boolean.getBoolean("dropz.clientSmoke")) {
             DropzClientSmoke.register();
         } else if (Boolean.getBoolean("dropz.dedicatedSmoke")) {
@@ -197,7 +207,7 @@ public final class DropzGameTests {
         }
         level.setBlockAndUpdate(channel.offset(1, 1, 2), Blocks.WATER.defaultBlockState());
         var start = channel.offset(3, 1, 2);
-        var item = new java.util.concurrent.atomic.AtomicReference<ItemEntity>();
+        var item = new AtomicReference<ItemEntity>();
         helper.startSequence()
                 .thenWaitUntil(() -> {
                     var fluid = level.getFluidState(start);

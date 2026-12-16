@@ -1,5 +1,4 @@
 package dev.lazurite.dropz.mixin.common;
-
 import com.jme3.bounding.BoundingBox;
 import com.jme3.math.Vector3f;
 import dev.lazurite.dropz.Dropz;
@@ -10,13 +9,11 @@ import dev.lazurite.rayon.api.EntityPhysicsElement;
 import dev.lazurite.rayon.api.model.ModelPattern;
 import dev.lazurite.rayon.impl.bullet.collision.body.ElementRigidBody;
 import dev.lazurite.rayon.impl.bullet.collision.body.EntityRigidBody;
-import dev.lazurite.rayon.impl.bullet.collision.body.shape.MinecraftShape;
 import dev.lazurite.rayon.impl.bullet.collision.space.MinecraftSpace;
 import dev.lazurite.rayon.impl.bullet.math.Convert;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
@@ -60,7 +57,11 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             if (space == null) {
                 return null;
             }
-            var body = new EntityRigidBody(this, space, createShape(), 2.5f, 0.25f, 1.0f, 0.5f);
+            var stack = getItem();
+            dropz$lastStack = stack.copyWithCount(1);
+            dropz$pattern = ShapeGenerator.getPattern(level(), stack);
+            dropz$box = ShapeGenerator.bounds(dropz$pattern);
+            var body = new EntityRigidBody(this, space, ShapeGenerator.shape(stack, dropz$box), 2.5f, 0.25f, 1.0f, 0.5f);
             // The contact model can be paper-thin. Keep floating items at a consistent
             // immersion even when they use very small or very large render models.
             body.setWaterDisplacementVolume(body.getMass() / 550f);
@@ -123,12 +124,7 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
         }
 
         boolean stackChanged = !ItemStack.isSameItemSameComponents(dropz$lastStack, stack);
-        boolean blockItem = stack.getItem() instanceof BlockItem;
-        ModelPattern pattern = null;
-        if (blockItem) {
-            pattern = level().isClientSide() && !stackChanged
-                    ? dropz$pattern : ShapeGenerator.getPattern(level(), stack);
-        }
+        var pattern = ShapeGenerator.getPattern(level(), stack);
         if (!stackChanged && pattern == dropz$pattern) {
             return;
         }
@@ -136,14 +132,12 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             dropz$lastStack = stack.copyWithCount(1);
         }
         dropz$pattern = pattern;
-        var bounds = blockItem ? ShapeGenerator.bounds(pattern) : ShapeGenerator.flatItemBounds();
-        dropz$box = bounds;
-
+        dropz$box = ShapeGenerator.bounds(pattern);
+        var shape = ShapeGenerator.shape(stack, dropz$box);
         var space = body.getSpace();
-        var fallback = bounds == null ? createShape() : null;
         space.getWorkerThread().execute(() -> {
             if (!space.isClosed() && !isRemoved()) {
-                body.setCollisionShape(bounds == null ? fallback : MinecraftShape.convex(bounds));
+                body.setCollisionShape(shape);
                 body.activate();
             }
         });
