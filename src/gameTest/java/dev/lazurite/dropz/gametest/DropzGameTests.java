@@ -253,9 +253,9 @@ public final class DropzGameTests {
         var fixtureTag = "dropz_support_fixture";
         level.getEntitiesOfClass(ItemEntity.class, new AABB(floor).inflate(5), item -> item.getTags().contains(fixtureTag))
                 .forEach(ItemEntity::discard);
-        var support = spawnAt(helper, floor.above(2), new ItemStack(Items.COBBLESTONE));
-        var upper = spawnAt(helper, floor.above(3), new ItemStack(Items.DIRT));
-        var neighbor = spawnAt(helper, floor.offset(2, 2, 0), new ItemStack(Items.COBBLED_DEEPSLATE));
+        var support = spawnAt(helper, floor.above(), new ItemStack(Items.COBBLESTONE), 0.136);
+        var upper = spawnAt(helper, floor.above(), new ItemStack(Items.DIRT), 0.398);
+        var neighbor = spawnAt(helper, floor.offset(2, 1, 0), new ItemStack(Items.COBBLED_DEEPSLATE), 0.136);
         support.addTag(fixtureTag);
         upper.addTag(fixtureTag);
         neighbor.addTag(fixtureTag);
@@ -334,6 +334,64 @@ public final class DropzGameTests {
                 .thenSucceed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 800)
+    public static void fastThinDropsDoNotEnterTerrain(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var origin = new BlockPos(53, 100, -14);
+        var chunk = new ChunkPos(origin);
+        boolean ticket = level.setChunkForced(chunk.x, chunk.z, true);
+        level.getEntitiesOfClass(ItemEntity.class, new AABB(origin).inflate(14),
+                item -> item.getTags().contains("dropz_fast_collision_fixture")).forEach(ItemEntity::discard);
+        for (int y = -2; y <= 2; y++) {
+            for (int z = 0; z <= 5; z++) {
+                level.setBlockAndUpdate(origin.offset(0, y, z), Blocks.GLASS.defaultBlockState());
+            }
+        }
+        var pane = Blocks.GLASS_PANE.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.IronBarsBlock.NORTH, true)
+                .setValue(net.minecraft.world.level.block.IronBarsBlock.SOUTH, true);
+        for (int y = -2; y <= 2; y++) {
+            level.setBlockAndUpdate(origin.offset(0, y, 8), pane);
+        }
+        var button = fastDrop(helper, origin, 0.5, 0.5, Items.STONE_BUTTON, 0.034, 0.06, 0.10);
+        var plate = fastDrop(helper, origin, 2.0, 0.5, Items.STONE_PRESSURE_PLATE, 0.015, 0.13, 0.13);
+        var wall = fastDrop(helper, origin, 4.0, 0.025, Items.COBBLESTONE_WALL, 0.055, 0.12, 0.11);
+        var paneDrop = fastDrop(helper, origin, 8.5, 0.5, Items.OAK_BUTTON, 0.02, 0.06, 0.10);
+        var items = java.util.List.of(button, plate, wall, paneDrop);
+        helper.startSequence()
+                .thenExecuteFor(60, () -> {
+                    for (var item : items) {
+                        double plane = origin.getX() + (item == paneDrop ? 0.4375 : 0);
+                        helper.assertTrue(item.getX() <= plane + 0.03, "Fast item crossed the contact plane: "
+                                + item.getItem() + " at " + item.position() + " vs " + plane);
+                    }
+                })
+                .thenExecute(() -> {
+                    for (var item : items) {
+                        var body = EntityPhysicsElement.get(item).getRigidBody();
+                        helper.assertTrue(body.getLinearVelocity(new Vector3f()).x < 6,
+                                "Terrain did not stop the forward throw: " + item.getItem());
+                        item.discard();
+                    }
+                    if (ticket) {
+                        level.setChunkForced(chunk.x, chunk.z, false);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    private static ItemEntity fastDrop(GameTestHelper helper, BlockPos origin, double z, double y,
+                                       Item item, double halfX, double halfY, double halfZ) {
+        var entity = new ItemEntity(helper.getLevel(), origin.getX() - 1.86, origin.getY() + y + 0.05, origin.getZ() + z,
+                new ItemStack(item), 1, 0, 0);
+        entity.addTag("dropz_fast_collision_fixture");
+        var body = EntityPhysicsElement.get(entity).getRigidBody();
+        body.setCollisionShape(dev.lazurite.rayon.impl.bullet.collision.body.shape.MinecraftShape.box(
+                new AABB(-halfX, -halfY, -halfZ, halfX, halfY, halfZ)));
+        helper.assertTrue(helper.getLevel().addFreshEntity(entity), "Could not add high-speed fixture");
+        return entity;
+    }
+
     private static String describeMotion(EntityRigidBody body) {
         return body.getPhysicsLocation(new Vector3f()) + " state=" + body.getActivationState()
                 + " timer=" + body.getDeactivationTime() + " velocity=" + body.getLinearVelocity(new Vector3f())
@@ -362,7 +420,11 @@ public final class DropzGameTests {
     }
 
     private static ItemEntity spawnAt(GameTestHelper helper, BlockPos absolute, ItemStack stack) {
-        var item = new ItemEntity(helper.getLevel(), absolute.getX() + 0.5, absolute.getY(), absolute.getZ() + 0.5,
+        return spawnAt(helper, absolute, stack, 0);
+    }
+
+    private static ItemEntity spawnAt(GameTestHelper helper, BlockPos absolute, ItemStack stack, double offsetY) {
+        var item = new ItemEntity(helper.getLevel(), absolute.getX() + 0.5, absolute.getY() + offsetY, absolute.getZ() + 0.5,
                 stack, 0, 0, 0);
         item.setNoPickUpDelay();
         helper.assertTrue(helper.getLevel().addFreshEntity(item), "Could not spawn item fixture");
