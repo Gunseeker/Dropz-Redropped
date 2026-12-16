@@ -1,6 +1,7 @@
 package dev.lazurite.dropz.mixin.common;
 
 import com.jme3.bounding.BoundingBox;
+import com.jme3.math.Vector3f;
 import dev.lazurite.dropz.Dropz;
 import dev.lazurite.dropz.physics.ShapeGenerator;
 import dev.lazurite.dropz.util.Config;
@@ -31,6 +32,7 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
     @Unique private ModelPattern dropz$pattern;
     @Unique private ItemStack dropz$lastStack = ItemStack.EMPTY;
     @Unique private BoundingBox dropz$box;
+    @Unique private int dropz$dryTicks = 4;
 
     @Shadow public abstract ItemStack getItem();
 
@@ -59,6 +61,10 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
                 return null;
             }
             var body = new EntityRigidBody(this, space, createShape(), 2.5f, 0.25f, 1.0f, 0.5f);
+            // The contact model can be paper-thin. Keep floating items at a consistent
+            // immersion even when they use very small or very large render models.
+            body.setWaterDisplacementVolume(body.getMass() / 550f);
+            body.setSleepingThresholds(0.06f, 0.12f);
             if (!Config.doBuoyancy) {
                 body.setBuoyancyType(ElementRigidBody.BuoyancyType.NONE);
             }
@@ -66,6 +72,39 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             dropz$body = body;
         }
         return dropz$body;
+    }
+
+    @Override
+    protected void doWaterSplashEffect() {
+        if (!Dropz.isEnabled(level())) {
+            super.doWaterSplashEffect();
+        }
+    }
+
+    @Inject(method = "tick", at = @At("TAIL"))
+    private void dropz$checkWaterEntry(CallbackInfo callback) {
+        var body = dropz$body;
+        if (body == null || !body.isInWorld() || !Dropz.isEnabled(level())) {
+            return;
+        }
+        float immersion = body.getWaterImmersion();
+        if (immersion < 0.02f) {
+            dropz$dryTicks = Math.min(4, dropz$dryTicks + 1);
+        } else if (immersion >= 0.12f) {
+            if (dropz$dryTicks == 4) {
+                var velocity = body.getFrame().getLocationDelta(new Vector3f());
+                if (velocity.lengthSquared() > 0.000025f) {
+                    var previous = getDeltaMovement();
+                    setDeltaMovement(velocity.x, velocity.y, velocity.z);
+                    try {
+                        super.doWaterSplashEffect();
+                    } finally {
+                        setDeltaMovement(previous);
+                    }
+                }
+            }
+            dropz$dryTicks = 0;
+        }
     }
 
     @Inject(method = "mergeWithNeighbours", at = @At("HEAD"), cancellable = true)
