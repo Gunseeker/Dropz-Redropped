@@ -1,6 +1,8 @@
 package dev.lazurite.dropz.network;
 
 import dev.lazurite.dropz.Dropz;
+import dev.lazurite.dropz.pickup.PickupMode;
+import dev.lazurite.dropz.pickup.ServerPickup;
 import dev.lazurite.dropz.throwing.ServerThrowing;
 import dev.lazurite.dropz.util.Config;
 import net.minecraft.network.FriendlyByteBuf;
@@ -30,6 +32,16 @@ public final class DropzNetwork {
         registrar.playToServer(ThrowAction.TYPE, ThrowAction.CODEC, (payload, context) -> {
             if (context.player() instanceof ServerPlayer player) {
                 ServerThrowing.handle(player, payload);
+            }
+        });
+        registrar.playToServer(PickupPreference.TYPE, PickupPreference.CODEC, (payload, context) -> {
+            if (context.player() instanceof ServerPlayer player) {
+                ServerPickup.setPreference(player, payload.mode());
+            }
+        });
+        registrar.playToServer(PickupRequest.TYPE, PickupRequest.CODEC, (payload, context) -> {
+            if (context.player() instanceof ServerPlayer player) {
+                ServerPickup.request(player, payload.entityId());
             }
         });
     }
@@ -85,6 +97,28 @@ public final class DropzNetwork {
         }
 
         public enum Action { BEGIN, RELEASE, CANCEL }
+    }
+
+    public record PickupPreference(PickupMode mode) implements CustomPacketPayload {
+        public static final Type<PickupPreference> TYPE = new Type<>(id("pickup_preference"));
+        public static final StreamCodec<FriendlyByteBuf, PickupPreference> CODEC = StreamCodec.of(
+                (buf, value) -> buf.writeEnum(value.mode()), buf -> new PickupPreference(buf.readEnum(PickupMode.class)));
+
+        @Override
+        public Type<PickupPreference> type() {
+            return TYPE;
+        }
+    }
+
+    public record PickupRequest(int entityId) implements CustomPacketPayload {
+        public static final Type<PickupRequest> TYPE = new Type<>(id("pickup_request"));
+        public static final StreamCodec<FriendlyByteBuf, PickupRequest> CODEC = StreamCodec.of(
+                (buf, value) -> buf.writeVarInt(value.entityId()), buf -> new PickupRequest(buf.readVarInt()));
+
+        @Override
+        public Type<PickupRequest> type() {
+            return TYPE;
+        }
     }
 
     public record Rules(Config.Gameplay settings) implements CustomPacketPayload {

@@ -3,6 +3,9 @@ package dev.lazurite.dropz.gametest;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import dev.lazurite.dropz.network.DropzNetwork.ThrowAction;
+import dev.lazurite.dropz.pickup.ItemTargeting;
+import dev.lazurite.dropz.pickup.PickupMode;
+import dev.lazurite.dropz.pickup.ServerPickup;
 import dev.lazurite.dropz.throwing.ServerThrowing;
 import dev.lazurite.dropz.throwing.ThrowStrength;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
@@ -510,6 +513,109 @@ public final class DropzGameTests {
                 new AABB(-halfX, -halfY, -halfZ, halfX, halfY, halfZ)));
         helper.assertTrue(helper.getLevel().addFreshEntity(entity), "Could not add high-speed fixture");
         return entity;
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 900)
+    public static void validatesPersonalPickupModesAndPhysicalReach(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var floor = new BlockPos(89, 95, 25);
+        var chunk = new ChunkPos(floor);
+        boolean ticket = world.setChunkForced(chunk.x, chunk.z, true);
+        for (int z = -1; z <= 5; z++) {
+            world.setBlockAndUpdate(floor.offset(0, 0, z), Blocks.STONE.defaultBlockState());
+        }
+        var player = new net.neoforged.neoforge.common.util.FakePlayer(world,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzPickupTest"));
+
+        var automatic = spawnAt(helper, floor.above(), new ItemStack(Items.COAL, 2), 0.12);
+        automatic.playerTouch(player);
+        helper.assertTrue(automatic.isRemoved(), "Automatic mode must use vanilla touch pickup");
+
+        ServerPickup.setPreference(player, PickupMode.SNEAK);
+        var sneak = spawnAt(helper, floor.above(), new ItemStack(Items.COAL, 3), 0.12);
+        player.setShiftKeyDown(false);
+        sneak.playerTouch(player);
+        helper.assertTrue(!sneak.isRemoved(), "Sneak mode accepted a standing player");
+        player.setShiftKeyDown(true);
+        sneak.playerTouch(player);
+        helper.assertTrue(sneak.isRemoved(), "Sneak mode rejected a crouching player");
+
+        ServerPickup.setPreference(player, PickupMode.RIGHT_CLICK);
+        var clicked = spawnAt(helper, floor.offset(0, 1, 3), new ItemStack(Items.COAL, 4), 0.12);
+        clicked.setPickUpDelay(100);
+        clicked.playerTouch(player);
+        helper.assertTrue(!clicked.isRemoved(), "Click-only mode allowed touch pickup");
+        var body = EntityPhysicsElement.get(clicked).getRigidBody();
+        var blocking = floor.offset(0, 1, 2);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(body.isInWorld() && clicked.getY() >= floor.getY() + 1,
+                        "Click target did not enter the physics space"))
+                .thenExecute(() -> {
+                    aimAtItem(player, clicked, 8);
+                    helper.assertTrue(ItemTargeting.find(player) == null, "A far item was targetable");
+                    aimAtItem(player, clicked, 2.25);
+                    var hit = ItemTargeting.find(player);
+                    helper.assertTrue(hit != null && hit.item() == clicked, "Visible physical bounds were not targetable");
+                    ServerPickup.request(player, clicked.getId());
+                    helper.assertTrue(!clicked.isRemoved(), "Direct pickup ignored the pickup delay");
+                    clicked.setNoPickUpDelay();
+                    clicked.setTarget(java.util.UUID.randomUUID());
+                })
+                .thenIdle(1)
+                .thenExecute(() -> {
+                    aimAtItem(player, clicked, 2.25);
+                    ServerPickup.request(player, clicked.getId());
+                    helper.assertTrue(!clicked.isRemoved(), "Direct pickup ignored the item owner");
+                    clicked.setTarget(null);
+                    world.setBlockAndUpdate(blocking, Blocks.GLASS.defaultBlockState());
+                })
+                .thenIdle(1)
+                .thenExecute(() -> {
+                    aimAtItem(player, clicked, 2.25);
+                    helper.assertTrue(ItemTargeting.find(player) == null, "A solid glass block did not occlude the item");
+                    ServerPickup.request(player, clicked.getId());
+                    helper.assertTrue(!clicked.isRemoved(), "Accepted a right click through blocked sight");
+                    world.setBlockAndUpdate(blocking, Blocks.AIR.defaultBlockState());
+                    for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+                        player.getInventory().setItem(slot, new ItemStack(Items.STONE, 64));
+                    }
+                })
+                .thenIdle(1)
+                .thenExecute(() -> {
+                    aimAtItem(player, clicked, 2.25);
+                    ServerPickup.request(player, clicked.getId());
+                    helper.assertTrue(!clicked.isRemoved() && clicked.getItem().getCount() == 4,
+                            "Direct pickup ignored inventory capacity");
+                    player.getInventory().clearContent();
+                })
+                .thenIdle(1)
+                .thenExecute(() -> {
+                    aimAtItem(player, clicked, 2.25);
+                    ServerPickup.request(player, clicked.getId());
+                    helper.assertTrue(clicked.isRemoved(), "A valid right-click did not pick up the item");
+                    helper.assertValueEqual(player.getInventory().countItem(Items.COAL), 4, "Direct pickup count");
+                    ServerPickup.setPreference(player, PickupMode.SNEAK_OR_RIGHT_CLICK);
+                    var either = spawnAt(helper, floor.above(), new ItemStack(Items.COAL, 2), 0.12);
+                    player.setShiftKeyDown(false);
+                    either.playerTouch(player);
+                    helper.assertTrue(!either.isRemoved() && PickupMode.SNEAK_OR_RIGHT_CLICK.allowsClick(),
+                            "Combined mode did not preserve both options");
+                    player.setShiftKeyDown(true);
+                    either.playerTouch(player);
+                    helper.assertTrue(either.isRemoved(), "Combined mode rejected crouching pickup");
+                    helper.assertValueEqual(player.getInventory().countItem(Items.COAL), 6, "Combined pickup count");
+                    NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
+                    if (ticket) {
+                        world.setChunkForced(chunk.x, chunk.z, false);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    private static void aimAtItem(net.minecraft.server.level.ServerPlayer player, ItemEntity item, double distance) {
+        player.setShiftKeyDown(false);
+        player.setPos(item.getX(), item.getY() - 0.22, item.getZ() - distance);
+        player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, item.position());
     }
 
     private static String describeMotion(EntityRigidBody body) {

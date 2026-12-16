@@ -1,6 +1,7 @@
 package dev.lazurite.dropz.util;
 
 import com.google.gson.JsonObject;
+import dev.lazurite.dropz.pickup.PickupMode;
 import net.neoforged.fml.loading.FMLPaths;
 
 import java.nio.file.Path;
@@ -17,8 +18,11 @@ public final class ClientConfig {
 
     public static void read() {
         document = Config.readDocument(path());
+        var mode = document.get("pickupMode");
+        var pickup = mode != null && mode.isJsonPrimitive() && mode.getAsJsonPrimitive().isString()
+                ? PickupMode.fromId(mode.getAsString()) : PickupMode.AUTOMATIC;
         preferences = new Preferences(Config.readBoolean(document, "showChargeIndicator", true),
-                Config.readBoolean(document, "playChargeSounds", true));
+                Config.readBoolean(document, "playChargeSounds", true), pickup);
     }
 
     public static Preferences preferences() {
@@ -29,6 +33,7 @@ public final class ClientConfig {
         var next = document.deepCopy();
         next.addProperty("showChargeIndicator", value.showChargeIndicator());
         next.addProperty("playChargeSounds", value.playChargeSounds());
+        next.addProperty("pickupMode", value.pickupMode().id());
         if (!Config.writeDocument(path(), next)) {
             return false;
         }
@@ -37,7 +42,7 @@ public final class ClientConfig {
         return true;
     }
 
-    public record Preferences(boolean showChargeIndicator, boolean playChargeSounds) {
-        public static final Preferences DEFAULT = new Preferences(true, true);
+    public record Preferences(boolean showChargeIndicator, boolean playChargeSounds, PickupMode pickupMode) {
+        public static final Preferences DEFAULT = new Preferences(true, true, PickupMode.AUTOMATIC);
     }
 }

@@ -3,6 +3,8 @@ import com.jme3.bounding.BoundingBox;
 import com.jme3.math.Vector3f;
 import dev.lazurite.dropz.Dropz;
 import dev.lazurite.dropz.physics.ShapeGenerator;
+import dev.lazurite.dropz.pickup.ServerPickup;
+import net.minecraft.world.entity.player.Player;
 import dev.lazurite.dropz.util.Config;
 import dev.lazurite.dropz.util.ItemStorage;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
@@ -105,6 +107,13 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
                 }
             }
             dropz$dryTicks = 0;
+        }
+    }
+
+    @Inject(method = "playerTouch", at = @At("HEAD"), cancellable = true)
+    private void dropz$checkPersonalPickupMode(Player player, CallbackInfo callback) {
+        if (!level().isClientSide() && !ServerPickup.allowsTouch((ItemEntity) (Object) this, player)) {
+            callback.cancel();
         }
     }
 

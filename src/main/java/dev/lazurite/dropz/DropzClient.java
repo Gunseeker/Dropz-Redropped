@@ -1,6 +1,7 @@
 package dev.lazurite.dropz;
 
 import dev.lazurite.dropz.physics.ShapeGenerator;
+import dev.lazurite.dropz.pickup.ClientPickup;
 import dev.lazurite.dropz.throwing.ClientThrowing;
 import dev.lazurite.dropz.util.ClientConfig;
 import dev.lazurite.rayon.impl.Rayon;
@@ -14,6 +15,7 @@ final class DropzClient {
         ShapeGenerator.setClientCapture(ClientModelCapture::captureGroundItem);
         ClientConfig.read();
         ClientThrowing.register();
+        ClientPickup.register();
     }
 
     static boolean serverSupportsDropz() {
