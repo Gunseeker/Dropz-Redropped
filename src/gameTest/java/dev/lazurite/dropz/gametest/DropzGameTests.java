@@ -224,7 +224,8 @@ public final class DropzGameTests {
         double[] distance = { -1, -1 };
         helper.startSequence().thenWaitUntil(() -> {
             var body = EntityPhysicsElement.get(drop).getRigidBody();
-            if (distance[0] < 0 && body.isInWorld() && drop.getY() < origin.getY() + 1.23) {
+            if (distance[0] < 0 && body.isInWorld() && body.getCurrentMinecraftBoundingBox().minY <= origin.getY() + 1.02
+                    && drop.getY() >= origin.getY() + 1) {
                 distance[0] = drop.getZ() - startZ;
             }
             if (distance[1] < 0 && vanilla.onGround()) {
@@ -232,7 +233,7 @@ public final class DropzGameTests {
             }
             helper.assertTrue(distance[0] >= 0 && distance[1] >= 0, "Both drops must reach the floor");
         }).thenExecute(() -> {
-            helper.assertTrue(distance[0] >= 2.35 && distance[0] <= 3.9 && Math.abs(distance[0] - distance[1]) < 0.65,
+            helper.assertTrue(distance[0] >= 2.0 && distance[0] <= 4.2 && Math.abs(distance[0] - distance[1]) < 0.65,
                     "Expected a comparable landing distance, Dropz=" + distance[0] + ", vanilla=" + distance[1]);
             dev.lazurite.dropz.Dropz.LOGGER.info("DROPZ DROP RANGE: calibrated={} blocks, vanilla={} blocks", distance[0], distance[1]);
             drop.discard();

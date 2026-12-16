@@ -3,6 +3,9 @@ package dev.lazurite.dropz.throwing;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.lazurite.dropz.network.DropzNetwork;
 import dev.lazurite.dropz.network.DropzNetwork.ThrowAction;
+import dev.lazurite.dropz.util.ClientConfig;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -47,7 +50,7 @@ public final class ClientThrowing {
         if (!sneaking) {
             // The first click uses vanilla's immediate drop. Drive repeats at a
             // consistent game-tick cadence for keyboard and mouse bindings.
-            normalHoldTicks = isDropPressed(client) ? 1 : 0;
+            normalHoldTicks = client.options.keyDrop.isDown() ? 1 : 0;
             return false;
         }
 
@@ -60,14 +63,14 @@ public final class ClientThrowing {
             charge = new Charge(client.level, player, player.getInventory().selected, player.getMainHandItem().copy(),
                     rules.chargeTickInterval(), sequence);
             charge.wholeStack = Screen.hasControlDown();
-            level = 1;
+            setLevel(client, 1);
         }
         return true;
     }
 
     private static void tick(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
-        boolean keyDown = isDropPressed(client);
+        boolean keyDown = client.options.keyDrop.isDown();
         if (charge != null) {
             var active = charge;
             if (!valid(client, active)) {
@@ -82,7 +85,7 @@ public final class ClientThrowing {
                     send(active, ThrowAction.Action.RELEASE, active.wholeStack);
                     clearCharge();
                 } else {
-                    level = ThrowStrength.levelAt(active.ticks++, active.interval);
+                    setLevel(client, ThrowStrength.levelAt(active.ticks++, active.interval));
                     active.ticks = Math.min(active.ticks, active.interval * (ThrowStrength.LEVELS - 1) + 1);
                 }
             }
@@ -101,7 +104,7 @@ public final class ClientThrowing {
                 player.swing(InteractionHand.MAIN_HAND);
             }
         }
-        if (!keyDown) {
+        if (!keyDown && !isDropPressed(client)) {
             consumedHold = false;
         }
     }
@@ -124,6 +127,15 @@ public final class ClientThrowing {
                 && client.level == active.world && client.player == active.player && active.player.isAlive()
                 && !active.player.isSpectator() && client.options.keyShift.isDown()
                 && active.player.getInventory().selected == active.slot && ItemStack.matches(active.stack, active.player.getMainHandItem());
+    }
+
+    private static void setLevel(Minecraft client, int next) {
+        if (next != level && ClientConfig.preferences().playChargeSounds()) {
+            float pitch = 0.79f + 0.115f * (next - 1);
+            float volume = next == ThrowStrength.LEVELS ? 0.24f : 0.16f;
+            client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.STONE_BUTTON_CLICK_ON, pitch, volume));
+        }
+        level = next;
     }
 
     public static int level() {

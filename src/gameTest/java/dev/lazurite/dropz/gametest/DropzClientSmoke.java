@@ -37,6 +37,7 @@ final class DropzClientSmoke {
     private volatile List<Fixture> fixtures = List.of();
     private volatile Map<Integer, Vector3f> serverPositions = Map.of();
     private final Set<Integer> verified = new HashSet<>();
+    private final ChargeClientSmoke charge = new ChargeClientSmoke();
     private ClientLevel testLevel;
     private boolean disconnecting;
     private boolean completed;
@@ -125,7 +126,7 @@ final class DropzClientSmoke {
                 verified.add(fixture.id());
             }
         }
-        if (verified.size() == fixtures.size()) {
+        if (verified.size() == fixtures.size() && charge.tick(client)) {
             server.submit(() -> {
                 var player = server.getPlayerList().getPlayer(playerId);
                 if (player != null) {

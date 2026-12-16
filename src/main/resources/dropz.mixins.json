@@ -13,7 +13,8 @@
     "client.EntityDistanceMixin",
     "client.EntityShadowMixin",
     "client.ItemEntityRendererMixin",
-    "client.MinecraftMixin"
+    "client.MinecraftMixin",
+    "client.GuiMixin"
   ],
   "injectors": {
     "defaultRequire": 1
