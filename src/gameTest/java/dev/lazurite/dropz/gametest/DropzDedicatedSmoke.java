@@ -83,7 +83,7 @@ final class DropzDedicatedSmoke {
 
         if (!passed && settled && maximumThrow && item.isRemoved() && player.getInventory().countItem(Items.OAK_SLAB) >= 1) {
             passed = true;
-            Dropz.LOGGER.info("DROPZ DEDICATED SMOKE PASS: model-derived collision, maximum charged throw, and validated right-click pickup");
+            Dropz.LOGGER.info("DROPZ DEDICATED SMOKE PASS: model-derived collision, maximum charged throw, and validated use-key pickup");
         }
         if (passed && event.getServer().getPlayerList().getPlayerCount() == 0) {
             event.getServer().halt(false);

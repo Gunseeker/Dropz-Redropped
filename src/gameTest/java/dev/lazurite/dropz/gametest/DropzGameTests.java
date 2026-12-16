@@ -171,7 +171,7 @@ public final class DropzGameTests {
                 sequence = sequence.thenIdle((expectedLevel - 1) * 5);
             }
             sequence = sequence.thenExecute(() -> {
-                var finish = new ThrowAction(ThrowAction.Action.RELEASE, expectedLevel, 0, expectedLevel == 5);
+                var finish = new ThrowAction(ThrowAction.Action.RELEASE, expectedLevel, 0, expectedLevel == 5, expectedLevel);
                 ServerThrowing.handle(player, finish);
                 ServerThrowing.handle(player, finish);
                 ServerThrowing.handle(player, begin(expectedLevel));
@@ -187,19 +187,65 @@ public final class DropzGameTests {
             player.getInventory().setItem(0, new ItemStack(Items.SNOWBALL, 4));
             ServerThrowing.handle(player, begin(6));
             player.getInventory().selected = 1;
-            ServerThrowing.handle(player, new ThrowAction(ThrowAction.Action.RELEASE, 6, 0, true));
+            ServerThrowing.handle(player, new ThrowAction(ThrowAction.Action.RELEASE, 6, 0, true, 1));
             player.getInventory().selected = 0;
             ServerThrowing.handle(player, begin(7));
             player.setShiftKeyDown(false);
-            ServerThrowing.handle(player, new ThrowAction(ThrowAction.Action.RELEASE, 7, 0, true));
+            ServerThrowing.handle(player, new ThrowAction(ThrowAction.Action.RELEASE, 7, 0, true, 1));
             helper.assertValueEqual(player.getMainHandItem().getCount(), 4, "Interrupted charges preserved inventory");
             NeoForge.EVENT_BUS.unregister(listener);
             NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
         }).thenSucceed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 1600)
+    public static void launchVelocityMatchesDisplayedLevelThroughoutIntervals(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var player = new net.neoforged.neoforge.common.util.FakePlayer(world,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzChargeIntervals"));
+        player.setPos(helper.absolutePos(new BlockPos(3, 4, 3)).getCenter());
+        player.setYRot(0);
+        player.setXRot(0);
+        player.setYHeadRot(0);
+        player.setShiftKeyDown(true);
+        player.getInventory().setItem(0, new ItemStack(Items.CLAY_BALL, 32));
+        var launches = new java.util.ArrayList<Vector3f>();
+        Consumer<net.neoforged.neoforge.event.entity.item.ItemTossEvent> listener = event -> {
+            if (event.getPlayer() == player) {
+                launches.add(EntityPhysicsElement.get(event.getEntity()).getRigidBody().getLinearVelocity(new Vector3f()));
+                event.setCanceled(true);
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(listener);
+        var sequence = helper.startSequence();
+        for (int id = 1; id <= 16; id++) {
+            int packetId = id;
+            int selected = id == 16 ? 2 : 1 + (id - 1) / 3;
+            int elapsed = id == 16 ? 28 : (selected - 1) * 5 + 2 * ((id - 1) % 3);
+            sequence = sequence.thenExecute(() -> ServerThrowing.handle(player, begin(packetId)));
+            if (elapsed != 0) {
+                sequence = sequence.thenIdle(elapsed);
+            }
+            sequence = sequence.thenExecute(() -> {
+                ServerThrowing.handle(player, new ThrowAction(ThrowAction.Action.RELEASE, packetId, 0, false, selected));
+                helper.assertValueEqual(launches.size(), packetId, "Accepted selected charge levels");
+                var velocity = launches.getLast();
+                var aim = player.getViewVector(1).scale(selected * 4);
+                helper.assertTrue(velocity.distance(new Vector3f((float) aim.x, (float) aim.y, (float) aim.z)) < 0.001f,
+                        "Incorrect launch velocity for level " + selected + ": " + velocity);
+            });
+        }
+        sequence.thenExecute(() -> {
+            ServerThrowing.handle(player, begin(17));
+            ServerThrowing.handle(player, new ThrowAction(ThrowAction.Action.RELEASE, 17, 0, false, 5));
+            helper.assertValueEqual(launches.size(), 16, "Server rejects an unearned level");
+            NeoForge.EVENT_BUS.unregister(listener);
+            NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
+        }).thenSucceed();
+    }
+
     private static ThrowAction begin(int sequence) {
-        return new ThrowAction(ThrowAction.Action.BEGIN, sequence, 0, false);
+        return new ThrowAction(ThrowAction.Action.BEGIN, sequence, 0, false, 0);
     }
 
     @GameTest(template = "empty", timeoutTicks = 600)
@@ -540,7 +586,7 @@ public final class DropzGameTests {
         sneak.playerTouch(player);
         helper.assertTrue(sneak.isRemoved(), "Sneak mode rejected a crouching player");
 
-        ServerPickup.setPreference(player, PickupMode.RIGHT_CLICK);
+        ServerPickup.setPreference(player, PickupMode.USE);
         var clicked = spawnAt(helper, floor.offset(0, 1, 3), new ItemStack(Items.COAL, 4), 0.12);
         clicked.setPickUpDelay(100);
         clicked.playerTouch(player);
@@ -592,13 +638,13 @@ public final class DropzGameTests {
                 .thenExecute(() -> {
                     aimAtItem(player, clicked, 2.25);
                     ServerPickup.request(player, clicked.getId());
-                    helper.assertTrue(clicked.isRemoved(), "A valid right-click did not pick up the item");
+                    helper.assertTrue(clicked.isRemoved(), "A valid use-key did not pick up the item");
                     helper.assertValueEqual(player.getInventory().countItem(Items.COAL), 4, "Direct pickup count");
-                    ServerPickup.setPreference(player, PickupMode.SNEAK_OR_RIGHT_CLICK);
+                    ServerPickup.setPreference(player, PickupMode.SNEAK_OR_USE);
                     var either = spawnAt(helper, floor.above(), new ItemStack(Items.COAL, 2), 0.12);
                     player.setShiftKeyDown(false);
                     either.playerTouch(player);
-                    helper.assertTrue(!either.isRemoved() && PickupMode.SNEAK_OR_RIGHT_CLICK.allowsClick(),
+                    helper.assertTrue(!either.isRemoved() && PickupMode.SNEAK_OR_USE.allowsUse(),
                             "Combined mode did not preserve both options");
                     player.setShiftKeyDown(true);
                     either.playerTouch(player);
@@ -637,7 +683,7 @@ public final class DropzGameTests {
                 new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzRulesTest"));
         try {
             helper.assertTrue(dev.lazurite.dropz.util.Config.save(restricted), "Could not apply the fixture's host policy");
-            ServerPickup.setPreference(player, PickupMode.RIGHT_CLICK);
+            ServerPickup.setPreference(player, PickupMode.USE);
             var item = spawn(helper, new BlockPos(2, 2, 2), new ItemStack(Items.GRAVEL, 3));
             item.playerTouch(player);
             helper.assertTrue(item.isRemoved(), "Host pickup policy must force automatic pickup");

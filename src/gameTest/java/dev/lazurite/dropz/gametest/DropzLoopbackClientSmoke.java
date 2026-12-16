@@ -28,6 +28,7 @@ final class DropzLoopbackClientSmoke {
     private int aimTicks;
     private int originalSlabs;
     private ClientConfig.Preferences original;
+    private com.mojang.blaze3d.platform.InputConstants.Key originalUse;
     private ItemEntity target;
 
     static void register() {
@@ -52,7 +53,10 @@ final class DropzLoopbackClientSmoke {
         if (original == null) {
             original = ClientConfig.preferences();
             originalSlabs = player.getInventory().countItem(Items.OAK_SLAB);
-            if (!ClientConfig.save(new ClientConfig.Preferences(true, true, PickupMode.RIGHT_CLICK))) {
+            originalUse = client.options.keyUse.getKey();
+            client.options.keyUse.setKey(com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(org.lwjgl.glfw.GLFW.GLFW_KEY_K));
+            KeyMapping.resetMapping();
+            if (!ClientConfig.save(new ClientConfig.Preferences(true, true, PickupMode.USE))) {
                 throw new IllegalStateException("Could not set the loopback pickup profile");
             }
             var menu = new DropzConfigScreen(null);
@@ -82,6 +86,8 @@ final class DropzLoopbackClientSmoke {
         }
         if (player.getInventory().countItem(Items.OAK_SLAB) > originalSlabs && level.getEntity(target.getId()) == null) {
             completed = true;
+            client.options.keyUse.setKey(originalUse);
+            KeyMapping.resetMapping();
             if (!ClientConfig.save(original)) {
                 throw new IllegalStateException("Could not restore the loopback pickup profile");
             }

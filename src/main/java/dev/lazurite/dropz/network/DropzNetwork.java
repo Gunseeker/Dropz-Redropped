@@ -22,6 +22,7 @@ import java.util.Map;
 public final class DropzNetwork {
     private static final Map<ServerPlayer, Config.Gameplay> SENT_RULES = new IdentityHashMap<>();
     private static Config.Gameplay serverRules;
+    private static java.util.function.Consumer<ChargeLevel> chargeFeedback = ignored -> {};
 
     private DropzNetwork() {}
 
@@ -29,6 +30,7 @@ public final class DropzNetwork {
         var registrar = event.registrar("1").optional();
         registrar.playToClient(Dropz.Capability.TYPE, Dropz.Capability.CODEC, (payload, context) -> {});
         registrar.playToClient(Rules.TYPE, Rules.CODEC, (payload, context) -> serverRules = payload.settings());
+        registrar.playToClient(ChargeLevel.TYPE, ChargeLevel.CODEC, (payload, context) -> chargeFeedback.accept(payload));
         registrar.playToServer(ThrowAction.TYPE, ThrowAction.CODEC, (payload, context) -> {
             if (context.player() instanceof ServerPlayer player) {
                 ServerThrowing.handle(player, payload);
@@ -51,6 +53,10 @@ public final class DropzNetwork {
         bus.addListener(DropzNetwork::playerTick);
         bus.addListener(DropzNetwork::logout);
         bus.addListener(DropzNetwork::clonePlayer);
+    }
+
+    public static void onChargeLevel(java.util.function.Consumer<ChargeLevel> handler) {
+        chargeFeedback = handler;
     }
 
     public static Config.Gameplay serverRules() {
@@ -85,16 +91,29 @@ public final class DropzNetwork {
         return ResourceLocation.fromNamespaceAndPath(Dropz.MODID, path);
     }
 
-    public record ThrowAction(Action action, int sequence, int slot, boolean wholeStack) implements CustomPacketPayload {
-        public static final Type<ThrowAction> TYPE = new Type<>(id("throw_action"));
+    public record ChargeLevel(int sequence, int level) implements CustomPacketPayload {
+        public static final Type<ChargeLevel> TYPE = new Type<>(id("charge_level"));
+        public static final StreamCodec<FriendlyByteBuf, ChargeLevel> CODEC = StreamCodec.of(
+                (buf, value) -> { buf.writeVarInt(value.sequence()); buf.writeByte(value.level()); },
+                buf -> new ChargeLevel(buf.readVarInt(), buf.readUnsignedByte()));
+
+        @Override
+        public Type<ChargeLevel> type() {
+            return TYPE;
+        }
+    }
+
+    public record ThrowAction(Action action, int sequence, int slot, boolean wholeStack, int level) implements CustomPacketPayload {
+        public static final Type<ThrowAction> TYPE = new Type<>(id("charged_throw"));
         public static final StreamCodec<FriendlyByteBuf, ThrowAction> CODEC = StreamCodec.of(
                 (buf, value) -> {
                     buf.writeEnum(value.action());
                     buf.writeVarInt(value.sequence());
                     buf.writeByte(value.slot());
                     buf.writeBoolean(value.wholeStack());
+                    buf.writeByte(value.level());
                 },
-                buf -> new ThrowAction(buf.readEnum(Action.class), buf.readVarInt(), buf.readByte(), buf.readBoolean()));
+                buf -> new ThrowAction(buf.readEnum(Action.class), buf.readVarInt(), buf.readByte(), buf.readBoolean(), buf.readUnsignedByte()));
 
         @Override
         public Type<ThrowAction> type() {

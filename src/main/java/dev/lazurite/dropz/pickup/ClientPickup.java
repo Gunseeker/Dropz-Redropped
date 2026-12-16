@@ -35,13 +35,14 @@ public final class ClientPickup {
     private static void use(InputEvent.InteractionKeyMappingTriggered event) {
         var rules = DropzNetwork.serverRules();
         if (!event.isUseItem() || event.getHand() != InteractionHand.MAIN_HAND || rules == null
-                || !rules.allowPersonalPickupModes() || !ClientConfig.preferences().pickupMode().allowsClick()) {
+                || !rules.allowPersonalPickupModes() || !ClientConfig.preferences().pickupMode().allowsUse()) {
             return;
         }
         var client = Minecraft.getInstance();
         var player = client.player;
         var connection = client.getConnection();
-        if (player == null || player.isSpectator() || connection == null || !connection.hasChannel(DropzNetwork.PickupRequest.TYPE)) {
+        if (event.getKeyMapping() != client.options.keyUse || player == null || player.isSpectator()
+                || connection == null || !connection.hasChannel(DropzNetwork.PickupRequest.TYPE)) {
             return;
         }
         var itemHit = ItemTargeting.find(player);

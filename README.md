@@ -25,7 +25,7 @@ Open **Dropz Settings** from the pause menu or the NeoForge Mods screen. The men
 | Host | Combine Items | On |
 | Host | Item Buoyancy | On |
 
-Pickup modes include Automatic, Sneak to Pick Up, Right-Click to Pick Up, and Sneak or Right-Click to Pick Up. Using the configured Use Item control aims at a drop's physical collider. The server checks reach, solid blocks, ownership, pickup delay, and inventory capacity.
+Pickup modes include Automatic, Sneak to Pick Up, Use to Pick Up, and Sneak or Use to Pick Up. Using the configured Use Item control aims at a drop's physical collider. The server checks reach, solid blocks, ownership, pickup delay, and inventory capacity.
 
 Dedicated hosts can edit `config/dropz.json` before startup. Gameplay fields are `normalDropStrength`, `enableSneakingThrows`, `enableChargedThrowing`, `chargeTickInterval`, `allowPersonalPickupModes`, `doItemCombination`, and `doBuoyancy`. The original combination and buoyancy keys are preserved. An old `yeetMultiplier` of zero migrates to disabled sneak throws. Positive legacy multipliers are retained in the file for reference, and the five fixed throw levels use the original default strength. Personal settings live in `config/dropz-client.json`.
 

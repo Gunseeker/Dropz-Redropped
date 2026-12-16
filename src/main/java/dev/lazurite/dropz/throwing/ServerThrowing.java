@@ -10,6 +10,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -50,8 +51,12 @@ public final class ServerThrowing {
         if (packet.action() != DropzNetwork.ThrowAction.Action.RELEASE || !valid(player, charge)) {
             return;
         }
-        int level = ThrowStrength.levelAt(player.serverLevel().getGameTime() - charge.started(), charge.interval());
-        RELEASE.set(new Release(player, level));
+        // The server's clock is an upper bound. A late release must retain the
+        // level the client saw, even if newer levels were granted in transit.
+        if (packet.level() < 1 || packet.level() > availableLevel(player, charge)) {
+            return;
+        }
+        RELEASE.set(new Release(player, packet.level()));
         try {
             // Uses the same inventory removal, use-item checks, toss event, and
             // statistics path as DROP_ITEM / DROP_ALL_ITEMS.
@@ -95,10 +100,23 @@ public final class ServerThrowing {
     private static void tick(PlayerTickEvent.Post event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             var charge = CHARGES.get(player);
-            if (charge != null && !valid(player, charge)) {
+            if (charge == null) {
+                return;
+            }
+            if (!valid(player, charge)) {
                 cancel(player);
+                return;
+            }
+            int level = availableLevel(player, charge);
+            if (level > charge.lastSent && !player.isFakePlayer() && player.connection.hasChannel(DropzNetwork.ChargeLevel.TYPE)) {
+                CHARGES.put(player, charge.sent(level));
+                PacketDistributor.sendToPlayer(player, new DropzNetwork.ChargeLevel(charge.sequence(), level));
             }
         }
+    }
+
+    private static int availableLevel(ServerPlayer player, Charge charge) {
+        return ThrowStrength.levelAt(player.serverLevel().getGameTime() - charge.started(), charge.interval());
     }
 
     private static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
@@ -121,6 +139,14 @@ public final class ServerThrowing {
         }
     }
 
-    private record Charge(int sequence, ServerLevel level, int slot, ItemStack stack, long started, int interval) {}
+    private record Charge(int sequence, ServerLevel level, int slot, ItemStack stack, long started, int interval, int lastSent) {
+        private Charge(int sequence, ServerLevel level, int slot, ItemStack stack, long started, int interval) {
+            this(sequence, level, slot, stack, started, interval, 1);
+        }
+
+        Charge sent(int levelSent) {
+            return new Charge(sequence, level, slot, stack, started, interval, levelSent);
+        }
+    }
     private record Release(Player player, int level) {}
 }

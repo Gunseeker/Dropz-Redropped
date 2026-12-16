@@ -28,6 +28,7 @@ public final class ClientThrowing {
     private ClientThrowing() {}
 
     public static void register() {
+        DropzNetwork.onChargeLevel(ClientThrowing::receiveLevel);
         var bus = NeoForge.EVENT_BUS;
         bus.addListener(ClientThrowing::tick);
         bus.addListener(ClientThrowing::logout);
@@ -77,16 +78,14 @@ public final class ClientThrowing {
                 cancel(client);
             } else {
                 // Client tick post follows LocalPlayer's sneak and selected-slot packets.
-                if (active.ticks == 0) {
-                    send(active, ThrowAction.Action.BEGIN, false);
+                if (!active.started) {
+                    active.started = true;
+                    send(active, ThrowAction.Action.BEGIN, false, 0);
                 }
                 active.wholeStack |= Screen.hasControlDown();
                 if (!keyDown) {
-                    send(active, ThrowAction.Action.RELEASE, active.wholeStack);
+                    send(active, ThrowAction.Action.RELEASE, active.wholeStack, level);
                     clearCharge();
-                } else {
-                    setLevel(client, ThrowStrength.levelAt(active.ticks++, active.interval));
-                    active.ticks = Math.min(active.ticks, active.interval * (ThrowStrength.LEVELS - 1) + 1);
                 }
             }
         }
@@ -129,6 +128,13 @@ public final class ClientThrowing {
                 && active.player.getInventory().selected == active.slot && ItemStack.matches(active.stack, active.player.getMainHandItem());
     }
 
+    private static void receiveLevel(DropzNetwork.ChargeLevel update) {
+        if (charge != null && charge.sequence == update.sequence() && update.level() > level
+                && update.level() <= ThrowStrength.LEVELS) {
+            setLevel(Minecraft.getInstance(), update.level());
+        }
+    }
+
     private static void setLevel(Minecraft client, int next) {
         if (next != level && ClientConfig.preferences().playChargeSounds()) {
             float pitch = 0.79f + 0.115f * (next - 1);
@@ -143,9 +149,9 @@ public final class ClientThrowing {
     }
 
     public static void cancel(Minecraft client) {
-        if (charge != null && charge.ticks != 0 && client.getConnection() != null
+        if (charge != null && charge.started && client.getConnection() != null
                 && client.getConnection().hasChannel(ThrowAction.TYPE)) {
-            send(charge, ThrowAction.Action.CANCEL, false);
+            send(charge, ThrowAction.Action.CANCEL, false, 0);
         }
         clearCharge();
         if (normalHoldTicks != 0) {
@@ -154,8 +160,8 @@ public final class ClientThrowing {
         }
     }
 
-    private static void send(Charge active, ThrowAction.Action action, boolean wholeStack) {
-        PacketDistributor.sendToServer(new ThrowAction(action, active.sequence, active.slot, wholeStack));
+    private static void send(Charge active, ThrowAction.Action action, boolean wholeStack, int selectedLevel) {
+        PacketDistributor.sendToServer(new ThrowAction(action, active.sequence, active.slot, wholeStack, selectedLevel));
     }
 
     private static void clearCharge() {
@@ -177,7 +183,7 @@ public final class ClientThrowing {
         private final ItemStack stack;
         private final int interval;
         private final int sequence;
-        private int ticks;
+        private boolean started;
         private boolean wholeStack;
 
         private Charge(ClientLevel world, LocalPlayer player, int slot, ItemStack stack, int interval, int sequence) {
