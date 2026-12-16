@@ -31,7 +31,7 @@ public final class ItemTargeting {
         Hit best = null;
         for (var item : world.getEntitiesOfClass(ItemEntity.class, new AABB(start, end).inflate(SEARCH_PADDING),
                 entity -> entity.isAlive() && world.getWorldBorder().isWithinBounds(entity.blockPosition()))) {
-            var hit = intersect(item, start, end);
+            var hit = intersect(item, start, end, SELECTION_PADDING);
             if (hit != null && hit.distanceSquared() < limitSquared
                     && world.clip(new ClipContext(start, hit.surface(), ClipContext.Block.COLLIDER,
                             ClipContext.Fluid.NONE, player)).getType() == HitResult.Type.MISS) {
@@ -42,7 +42,8 @@ public final class ItemTargeting {
         return best;
     }
 
-    private static @Nullable Hit intersect(ItemEntity item, Vec3 start, Vec3 end) {
+    /** Intersects a swept point or small projectile radius with the item's physical pose. */
+    public static @Nullable Hit intersect(ItemEntity item, Vec3 start, Vec3 end, double padding) {
         var body = EntityPhysicsElement.get(item).getRigidBody();
         if (body == null || !body.isInWorld()) {
             return null;
@@ -53,7 +54,7 @@ public final class ItemTargeting {
         var rotation = Convert.toMinecraft(frame.getRotation(new Quaternion(), 1));
         var inverse = new org.joml.Quaternionf(rotation).conjugate();
         var bounds = Convert.toMinecraft(body.getCollisionShape().boundingBox(Vector3f.ZERO, Quaternion.IDENTITY, new BoundingBox()));
-        var selection = bounds.inflate(SELECTION_PADDING);
+        var selection = bounds.inflate(padding);
         var localStart = rotate(start.subtract(origin), inverse);
         var localEnd = rotate(end.subtract(origin), inverse);
         var point = selection.contains(localStart) ? localStart : selection.clip(localStart, localEnd).orElse(null);

@@ -3,6 +3,7 @@ package dev.lazurite.dropz;
 import dev.lazurite.dropz.mixin.common.access.ItemEntityAccess;
 import dev.lazurite.dropz.network.DropzNetwork;
 import dev.lazurite.dropz.pickup.ServerPickup;
+import dev.lazurite.dropz.physics.ProjectileInteractions;
 import dev.lazurite.dropz.throwing.ServerThrowing;
 import dev.lazurite.dropz.util.Config;
 import dev.lazurite.rayon.api.PhysicsElement;
@@ -34,6 +35,7 @@ public final class Dropz {
         DropzNetwork.registerEvents();
         ServerThrowing.register();
         ServerPickup.register();
+        ProjectileInteractions.register();
         ElementCollisionEvents.ELEMENT_COLLISION.register(Dropz::onCollision);
         if (FMLEnvironment.dist.isClient()) {
             DropzClient.initialize(container);

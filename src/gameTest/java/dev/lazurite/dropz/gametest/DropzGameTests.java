@@ -1059,6 +1059,121 @@ public final class DropzGameTests {
         }).thenSucceed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 1400)
+    public static void sweepsProjectilesAcrossItemGeometryWithoutChangingTheirFlight(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var floor = new BlockPos(213, 111, 210);
+        var chunk = new ChunkPos(floor);
+        boolean ticket = world.setChunkForced(chunk.x, chunk.z, true);
+        var kinds = java.util.List.of(net.minecraft.world.entity.EntityType.ARROW, net.minecraft.world.entity.EntityType.SPECTRAL_ARROW,
+                net.minecraft.world.entity.EntityType.TRIDENT, net.minecraft.world.entity.EntityType.SNOWBALL, net.minecraft.world.entity.EntityType.EGG);
+        for (int z = 0; z <= 10; z++) {
+            for (int x = 0; x <= 7; x++) {
+                world.setBlockAndUpdate(floor.offset(x, 0, z), Blocks.STONE.defaultBlockState());
+            }
+            world.setBlockAndUpdate(floor.offset(6, 1, z), Blocks.STONE.defaultBlockState());
+        }
+        var tag = "dropz_projectile_fixture";
+        world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new AABB(floor).inflate(11),
+                entity -> entity.getTags().contains(tag)).forEach(net.minecraft.world.entity.Entity::discard);
+        var items = new java.util.ArrayList<ItemEntity>();
+        for (int index = 0; index <= kinds.size(); index++) {
+            var item = spawnAt(helper, floor.offset(3, 1, index * 2), new ItemStack(Items.DIAMOND, index + 1), 0.15);
+            item.addTag(tag);
+            items.add(item);
+        }
+        world.setBlockAndUpdate(floor.offset(2, 1, 10), Blocks.GLASS.defaultBlockState());
+        var control = items.getLast();
+        var projectiles = new java.util.ArrayList<net.minecraft.world.entity.projectile.Projectile>();
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    for (var item : items) {
+                        var body = EntityPhysicsElement.get(item).getRigidBody();
+                        helper.assertTrue(body.isInWorld() && !body.isActive(), "Target must be asleep when struck");
+                    }
+                })
+                .thenExecute(() -> {
+                    for (int index = 0; index < items.size(); index++) {
+                        var item = items.get(index);
+                        var type = index == kinds.size() ? net.minecraft.world.entity.EntityType.SNOWBALL : kinds.get(index);
+                        var shot = type.create(world);
+                        shot.setPos(floor.getX() + 0.8, item.getY() + 0.015, item.getZ());
+                        // Cross both the item and the wall in one vanilla tick.
+                        shot.setDeltaMovement(6, 0, 0);
+                        shot.addTag(tag);
+                        helper.assertTrue(world.addFreshEntity(shot), "Could not launch " + type);
+                        projectiles.add(shot);
+                    }
+                })
+                .thenWaitUntil(() -> {
+                    for (int index = 0; index < kinds.size(); index++) {
+                        var item = items.get(index);
+                        helper.assertTrue(item.getX() > floor.getX() + 3.66, kinds.get(index) + " missed its physical target: " + item.position());
+                        helper.assertValueEqual(item.getItem().getCount(), index + 1, "Projectile impact conserved the item stack");
+                    }
+                    helper.assertTrue(Math.abs(control.getX() - (floor.getX() + 3.5)) < 0.04,
+                            "A projectile displaced a stack through glass");
+                    helper.assertTrue(projectiles.get(3).isRemoved() && projectiles.get(4).isRemoved(),
+                            "Thrown items must still break on their normal block collision");
+                    for (int index = 0; index < 3; index++) {
+                        var arrow = projectiles.get(index);
+                        helper.assertTrue(!arrow.isRemoved() && arrow.getX() > floor.getX() + 5.55,
+                                "Recoverable projectile did not reach its normal block collision");
+                    }
+                })
+                .thenExecute(() -> {
+                    projectiles.forEach(net.minecraft.world.entity.Entity::discard);
+                    items.forEach(ItemEntity::discard);
+                    if (ticket) {
+                        world.setChunkForced(chunk.x, chunk.z, false);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 1200)
+    public static void windChargesKeepOnlyTheirExplosionInteraction(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var floor = new BlockPos(228, 112, 210);
+        var chunk = new ChunkPos(floor);
+        boolean ticket = world.setChunkForced(chunk.x, chunk.z, true);
+        for (int x = 0; x <= 8; x++) {
+            world.setBlockAndUpdate(floor.east(x), Blocks.STONE.defaultBlockState());
+        }
+        world.setBlockAndUpdate(floor.offset(8, 1, 0), Blocks.STONE.defaultBlockState());
+        var transit = spawnAt(helper, floor.offset(2, 1, 0), new ItemStack(Items.DIAMOND, 2), 0.15);
+        var blast = spawnAt(helper, floor.offset(6, 1, 0), new ItemStack(Items.EMERALD, 3), 0.15);
+        var charge = net.minecraft.world.entity.EntityType.WIND_CHARGE.create(world);
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    for (var item : java.util.List.of(transit, blast)) {
+                        var body = EntityPhysicsElement.get(item).getRigidBody();
+                        helper.assertTrue(body.isInWorld() && !body.isActive(), "Wind charge target must settle");
+                    }
+                })
+                .thenExecute(() -> {
+                    charge.setPos(floor.getX() + 0.5, transit.getY() + 0.02, transit.getZ());
+                    charge.setDeltaMovement(1.8, 0, 0);
+                    helper.assertTrue(world.addFreshEntity(charge), "Could not spawn the wind charge");
+                })
+                .thenWaitUntil(() -> {
+                    helper.assertTrue(charge.isRemoved(), "Wind charge did not reach the wall");
+                    helper.assertTrue(Math.abs(blast.getX() - (floor.getX() + 6.5)) > 0.13,
+                            "Wind charge explosion did not move the nearby item");
+                    helper.assertTrue(Math.abs(transit.getX() - (floor.getX() + 2.5)) < 0.045,
+                            "Wind charge applied a duplicate direct impulse on its way to the wall");
+                    helper.assertValueEqual(blast.getItem().getCount(), 3, "Explosion conserved the stack");
+                })
+                .thenExecute(() -> {
+                    transit.discard();
+                    blast.discard();
+                    if (ticket) {
+                        world.setChunkForced(chunk.x, chunk.z, false);
+                    }
+                })
+                .thenSucceed();
+    }
+
     private static String describeMotion(EntityRigidBody body) {
         return body.getPhysicsLocation(new Vector3f()) + " state=" + body.getActivationState()
                 + " timer=" + body.getDeactivationTime() + " velocity=" + body.getLinearVelocity(new Vector3f())
