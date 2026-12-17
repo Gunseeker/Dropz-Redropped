@@ -49,6 +49,9 @@ public final class DropzGameTests {
 
     public DropzGameTests(IEventBus modBus) {
         TEST_ITEMS.register(modBus);
+        if (Boolean.getBoolean("dropz.clientSmoke") || Boolean.getBoolean("dropz.dedicatedSmoke")) {
+            CreativeDropSmokeObserver.register();
+        }
         if (FMLEnvironment.dist.isClient() && Boolean.getBoolean("dropz.clientSmoke")) {
             DropzClientSmoke.register();
         } else if (Boolean.getBoolean("dropz.dedicatedSmoke")) {
@@ -1394,9 +1397,21 @@ public final class DropzGameTests {
             handler.handlePlayerAction(single);
         }
         handler.handlePlayerAction(stack);
-        NeoForge.EVENT_BUS.unregister(observer);
         helper.assertValueEqual(dropping.size(), 27, "Survival hotbar drops were all accepted");
         helper.assertTrue(player.getMainHandItem().isEmpty(), "Survival stack drop emptied the selected slot");
+        player.getInventory().setItem(0, new ItemStack(Items.SNOWBALL, 16));
+        for (int i = 0; i <= 12; i++) {
+            int remaining = i == 12 ? 0 : 15 - i;
+            var changed = new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<ItemStack>();
+            changed.put(36, remaining == 0 ? ItemStack.EMPTY : new ItemStack(Items.SNOWBALL, remaining));
+            var menu = player.inventoryMenu;
+            handler.handleContainerClick(new net.minecraft.network.protocol.game.ServerboundContainerClickPacket(
+                    menu.containerId, menu.getStateId(), 36, i == 12 ? 1 : 0, net.minecraft.world.inventory.ClickType.THROW,
+                    ItemStack.EMPTY, changed));
+        }
+        NeoForge.EVENT_BUS.unregister(observer);
+        helper.assertValueEqual(dropping.size(), 40, "Survival inventory singles and stack were all accepted");
+        helper.assertTrue(player.getMainHandItem().isEmpty(), "Survival inventory stack drop emptied its slot");
 
         helper.startSequence().thenWaitUntil(() -> {
             int physical = 0;
@@ -1413,7 +1428,7 @@ public final class DropzGameTests {
                 }
             }
             helper.assertTrue(physical >= 10, "Unstackable equipment bodies must join");
-            helper.assertValueEqual(total, 46, "Accepted Creative and Survival stack counts are conserved");
+            helper.assertValueEqual(total, 62, "Accepted Creative and Survival stack counts are conserved");
         }).thenIdle(110).thenExecute(() -> {
             int equipment = 0;
             for (var item : dropping.subList(0, 10)) {
@@ -1423,7 +1438,7 @@ public final class DropzGameTests {
                 equipment++;
             }
             dev.lazurite.dropz.Dropz.LOGGER.info(
-                    "DROPZ CREATIVE AUDIT: selection 20 requested / 10 accepted, saturated inventory 1 / 0, Creative hotbar 4 / 4, Survival hotbar 13 / 13, equipment {} / 10 retained",
+                    "DROPZ CREATIVE AUDIT: selection 20 requested / 10 accepted, saturated inventory 1 / 0, Creative hotbar 4 / 4, Survival hotbar and inventory each 13 / 13, equipment {} / 10 retained",
                     equipment);
             dropping.forEach(ItemEntity::discard);
             if (ticket) {

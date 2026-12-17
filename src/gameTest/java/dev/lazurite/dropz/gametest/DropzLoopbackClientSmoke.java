@@ -23,6 +23,8 @@ import java.util.concurrent.TimeUnit;
 final class DropzLoopbackClientSmoke {
     private final long started = System.nanoTime();
     private final ChargeClientSmoke charge = new ChargeClientSmoke();
+    private final CreativeDropClientSmoke creative = new CreativeDropClientSmoke();
+    private boolean pickupVerified;
     private boolean completed;
     private int settledTicks;
     private int aimTicks;
@@ -85,6 +87,12 @@ final class DropzLoopbackClientSmoke {
             return;
         }
         if (player.getInventory().countItem(Items.OAK_SLAB) > originalSlabs && level.getEntity(target.getId()) == null) {
+            pickupVerified = true;
+        }
+        if (pickupVerified) {
+            if (!creative.tick(client)) {
+                return;
+            }
             completed = true;
             client.options.keyUse.setKey(originalUse);
             KeyMapping.resetMapping();

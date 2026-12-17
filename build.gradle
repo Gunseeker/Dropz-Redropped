@@ -33,6 +33,7 @@ repositories {
 
 sourceSets {
     gameTest
+    creativeAudit
 }
 
 dependencies {
@@ -53,12 +54,23 @@ dependencies {
 neoForge {
     version = neo_version
     addModdingDependenciesTo sourceSets.gameTest
+    addModdingDependenciesTo sourceSets.creativeAudit
     mods {
+        creative_audit {
+            sourceSet sourceSets.creativeAudit
+        }
         dropz_test {
             sourceSet sourceSets.gameTest
         }
     }
     runs {
+        creativeControl {
+            type = 'gameTestServer'
+            gameDirectory = file('run/creative-control')
+            sourceSet = sourceSets.creativeAudit
+            loadedMods = [mods.creative_audit]
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'creative_audit'
+        }
         gameTestServer {
             type = 'gameTestServer'
             gameDirectory = file('run/gametest')
@@ -104,6 +116,12 @@ tasks.named('processGameTestResources', ProcessResources) {
     inputs.property('mod_version', mod_version)
     filesMatching('META-INF/neoforge.mods.toml') {
         expand mod_version: mod_version
+    }
+}
+
+tasks.named('processCreativeAuditResources', ProcessResources) {
+    from('src/gameTest/resources/data/dropz_test/structure') {
+        into 'data/creative_audit/structure'
     }
 }
 
