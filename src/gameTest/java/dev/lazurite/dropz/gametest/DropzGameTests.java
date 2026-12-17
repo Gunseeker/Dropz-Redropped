@@ -827,6 +827,111 @@ public final class DropzGameTests {
                 .thenSucceed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 1000)
+    public static void measuresViscousLavaAscentAndBothBubbleDirections(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var pool = new BlockPos(-267, 110, -205);
+        var tickets = new java.util.ArrayList<ChunkPos>();
+        var bases = java.util.List.of(Blocks.STONE, Blocks.SOUL_SAND, Blocks.MAGMA_BLOCK, Blocks.STONE, Blocks.STONE);
+        for (int i = 0; i < bases.size(); i++) {
+            var center = pool.east(i * 3);
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    var chunk = new ChunkPos(center.offset(x, 0, z));
+                    if (world.setChunkForced(chunk.x, chunk.z, true)) {
+                        tickets.add(chunk);
+                    }
+                    for (int y = 0; y <= 5; y++) {
+                        var block = y == 0 ? x == 0 && z == 0 ? bases.get(i) : Blocks.STONE
+                                : x != 0 || z != 0 ? Blocks.GLASS
+                                : y == 5 ? Blocks.AIR : i >= 3 ? Blocks.LAVA : Blocks.WATER;
+                        world.setBlockAndUpdate(center.offset(x, y, z), block.defaultBlockState());
+                    }
+                }
+            }
+            if (i == 1 || i == 2) {
+                net.minecraft.world.level.block.BubbleColumnBlock.updateColumn(world, center.above(), bases.get(i).defaultBlockState());
+                helper.assertTrue(world.getBlockState(center.above(4)).is(Blocks.BUBBLE_COLUMN)
+                                && world.getBlockState(center.above(4)).getValue(net.minecraft.world.level.block.BubbleColumnBlock.DRAG_DOWN) == (i == 2),
+                        "Expected vanilla to generate a complete directed column");
+            }
+        }
+
+        var items = java.util.List.of(
+                spawnAt(helper, pool.above(2), new ItemStack(Items.NETHERITE_BLOCK), 0.2),
+                spawnAt(helper, pool.offset(3, 2, 0), new ItemStack(Items.NETHERITE_BLOCK), 0.2),
+                spawnAt(helper, pool.offset(6, 5, 0), new ItemStack(Items.NETHERITE_BLOCK), 0.05),
+                spawnAt(helper, pool.offset(9, 2, 0), new ItemStack(Items.NETHERITE_BLOCK), 0.2),
+                spawnAt(helper, pool.offset(12, 4, 0), new ItemStack(Items.NETHERITE_SWORD), 0.08));
+        var tag = "dropz_liquid_calibration";
+        items.forEach(item -> item.addTag(tag));
+        var equipment = EntityPhysicsElement.get(items.getLast()).getRigidBody();
+        equipment.getSpace().updateEntityBody(equipment, body -> {
+            body.setLinearVelocity(new Vector3f(0.8f, -5.5f, -0.5f));
+            body.setAngularVelocity(new Vector3f(1.2f, 0.3f, 0.8f));
+        });
+        var peak = new float[bases.size()];
+        var highest = new double[bases.size()];
+        var lowest = new double[bases.size()];
+        boolean[] wet = new boolean[bases.size()];
+        java.util.Arrays.fill(lowest, Double.POSITIVE_INFINITY);
+        double surface = pool.getY() + 4 + 8 / 9d;
+        helper.startSequence().thenExecuteFor(240, () -> {
+            if (helper.getTick() < 25) {
+                world.getEntitiesOfClass(ItemEntity.class, new AABB(pool).inflate(15),
+                                item -> item.getTags().contains(tag) && !items.contains(item))
+                        .forEach(ItemEntity::discard);
+            }
+            for (int i = 0; i < items.size(); i++) {
+                var item = items.get(i);
+                var body = EntityPhysicsElement.get(item).getRigidBody();
+                float vy = body.getLinearVelocity(new Vector3f()).y;
+                if (i >= 3) {
+                    if (body.getLavaImmersion() > 0.8f) {
+                        wet[i] = true;
+                        peak[i] = Math.max(peak[i], vy);
+                    }
+                } else if (body.getWaterImmersion() > 0.55f) {
+                    wet[i] = true;
+                    peak[i] = Math.max(peak[i], i == 2 ? -vy : vy);
+                }
+                lowest[i] = Math.min(lowest[i], item.getY());
+                highest[i] = Math.max(highest[i], item.getY());
+            }
+        }).thenExecute(() -> {
+            dev.lazurite.dropz.Dropz.LOGGER.info("Liquid calibration (still water, up column, down column, lava block, lava sword): "
+                            + "peak immersed m/s {}, min Y {}, max Y {}, surface {}",
+                    java.util.Arrays.toString(peak), java.util.Arrays.toString(lowest), java.util.Arrays.toString(highest), surface);
+            helper.assertTrue(wet[0] && wet[1] && wet[2] && wet[3], "Calibration bodies did not enter the sampled liquids");
+            helper.assertTrue(peak[1] > peak[0] + 1 && highest[1] > surface + 0.22,
+                    "Upward bubbles must accelerate and eject the item noticeably above the surface");
+            helper.assertTrue(peak[2] > 1.1 && lowest[2] < pool.getY() + 1.45 && items.get(2).getY() < pool.getY() + 1.45,
+                    "Downward bubbles must overpower buoyancy and hold an item near the bottom");
+            helper.assertTrue(peak[3] < 1.25 && peak[3] > 0.3 && peak[3] < peak[0] * 0.65,
+                    "Submerged lava ascent must be gradual");
+            for (int i = 3; i < items.size(); i++) {
+                var item = items.get(i);
+                helper.assertTrue(item.isAlive() && Math.abs(item.getY() - surface) < 0.2,
+                        "Fire-resistant item failed to settle near the lava surface " + item.position());
+            }
+        }).thenWaitUntil(() -> helper.assertTrue(!EntityPhysicsElement.get(items.getFirst()).getRigidBody().isActive(),
+                "The still-water control should sleep at equilibrium"))
+                .thenExecute(() -> {
+                    highest[0] = items.getFirst().getY();
+                    world.setBlockAndUpdate(pool, Blocks.SOUL_SAND.defaultBlockState());
+                    net.minecraft.world.level.block.BubbleColumnBlock.updateColumn(world, pool.above(), Blocks.SOUL_SAND.defaultBlockState());
+                    helper.assertTrue(world.getBlockState(pool.above(4)).is(Blocks.BUBBLE_COLUMN), "Sleeping control needs a real bubble column");
+                })
+                .thenWaitUntil(() -> helper.assertTrue(items.getFirst().getY() > highest[0] + 0.035
+                                && EntityPhysicsElement.get(items.getFirst()).getRigidBody().isActive(),
+                        "The new column did not wake and lift the sleeping control: " + items.getFirst().position()))
+                .thenExecute(() -> {
+                    items.forEach(ItemEntity::discard);
+                    tickets.forEach(chunk -> world.setChunkForced(chunk.x, chunk.z, false));
+                })
+                .thenSucceed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 900)
     public static void measuresSubmergedVelocityDecay(GameTestHelper helper) {
         var world = helper.getLevel();
@@ -949,6 +1054,7 @@ public final class DropzGameTests {
                     }
                 })
                 .thenWaitUntil(() -> {
+                    boolean kicks = false;
                     for (int index = 0; index < room.length; index++) {
                         var item = items.get(index);
                         var pos = room[index];
@@ -963,8 +1069,10 @@ public final class DropzGameTests {
                         if (index == room.length - 1) {
                             helper.assertTrue(traveled < 0.04, "An item under the empty half of a slab moved");
                         }
+                        kicks |= index < room.length - 1 && body.getLinearVelocity(new Vector3f()).lengthSquared() > 0.08f;
                         helper.assertValueEqual(item.getItem().getCount(), 4, "Placement conserved item count");
                     }
+                    helper.assertTrue(kicks, "Placed shapes should leave drops moving after their overlap has cleared");
                     helper.assertTrue(Math.abs(items.getFirst().getX() - started.getFirst().x) < 0.2,
                             "Recovery crossed a neighboring glass block");
                 })
@@ -980,7 +1088,7 @@ public final class DropzGameTests {
     @GameTest(template = "empty", timeoutTicks = 1500)
     public static void playersMobsAndVehiclesDisplaceItemsAndMobsCarryThem(GameTestHelper helper) {
         var world = helper.getLevel();
-        var floor = new BlockPos(147, 123, 147);
+        var floor = new BlockPos(421, 123, 419);
         var chunk = new ChunkPos(floor);
         boolean ticket = world.setChunkForced(chunk.x, chunk.z, true);
         for (int x = -2; x <= 7; x++) {
@@ -1032,6 +1140,10 @@ public final class DropzGameTests {
         double initialPusherX = player.getX();
 
         helper.startSequence()
+                .thenExecuteFor(25, () -> world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class,
+                                new AABB(floor).inflate(13), entity -> entity.getTags().contains(fixtureTag)
+                                        && !pushers.contains(entity) && !items.contains(entity) && entity != carrier && entity != riding)
+                        .forEach(net.minecraft.world.entity.Entity::discard))
                 .thenWaitUntil(() -> {
                     for (var item : items) {
                         var body = EntityPhysicsElement.get(item).getRigidBody();
@@ -1084,6 +1196,138 @@ public final class DropzGameTests {
                 .thenSucceed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 1400)
+    public static void measuresEntityMomentumAndStationarySupport(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var floor = new BlockPos(389, 126, 389);
+        var tickets = new java.util.ArrayList<ChunkPos>();
+        for (int x = 0; x <= 10; x++) {
+            for (int z = 0; z <= 10; z++) {
+                var pos = floor.offset(x, 0, z);
+                var chunk = new ChunkPos(pos);
+                if (world.setChunkForced(chunk.x, chunk.z, true)) {
+                    tickets.add(chunk);
+                }
+                world.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+            }
+        }
+        var tag = "dropz_contact_calibration";
+        world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new AABB(floor).inflate(15),
+                entity -> entity.getTags().contains(tag)).forEach(net.minecraft.world.entity.Entity::discard);
+        var pushers = new java.util.ArrayList<net.minecraft.server.level.ServerPlayer>();
+        var targets = new java.util.ArrayList<ItemEntity>();
+        double[] speeds = {0.065, 0.216, 0.281};
+        float[] peak = new float[speeds.length];
+        double initialX = floor.getX() + 1.78;
+        for (int i = 0; i < speeds.length; i++) {
+            var player = new net.neoforged.neoforge.common.util.FakePlayer(world,
+                    new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzPace" + i));
+            player.setNoGravity(true);
+            player.setShiftKeyDown(i == 0);
+            player.setSprinting(i == 2);
+            player.setPos(initialX, floor.getY() + 1, floor.getZ() + 0.5 + i * 2);
+            world.addNewPlayer(player);
+            ServerPickup.setPreference(player, PickupMode.DISABLED);
+            pushers.add(player);
+            var target = spawnAt(helper, floor.offset(2, 1, i * 2), new ItemStack(Items.WHITE_WOOL, i + 1), 0.2);
+            target.addTag(tag);
+            targets.add(target);
+        }
+
+        var types = java.util.List.of(net.minecraft.world.entity.EntityType.GHAST, net.minecraft.world.entity.EntityType.SHEEP,
+                net.minecraft.world.entity.EntityType.BOAT, net.minecraft.world.entity.EntityType.MINECART);
+        var platforms = new java.util.ArrayList<net.minecraft.world.entity.Entity>();
+        var supported = new java.util.ArrayList<ItemEntity>();
+        for (int i = 0; i < types.size(); i++) {
+            var support = types.get(i).create(world);
+            support.setNoGravity(true);
+            if (support instanceof net.minecraft.world.entity.Mob mob) {
+                mob.setNoAi(true);
+                mob.setPersistenceRequired();
+            }
+            support.setPos(floor.getX() + 8.5, floor.getY() + 1, floor.getZ() + 1 + i * 2.8);
+            support.addTag(tag);
+            helper.assertTrue(world.addFreshEntity(support), "Could not spawn stationary " + types.get(i));
+            platforms.add(support);
+            var item = new ItemEntity(world, support.getX(), support.getBoundingBox().maxY + 0.73, support.getZ(),
+                    new ItemStack(Items.OAK_PLANKS, i + 1), 0.015, 0, -0.006);
+            item.setNeverPickUp();
+            item.addTag(tag);
+            helper.assertTrue(world.addFreshEntity(item), "Could not spawn support fixture");
+            supported.add(item);
+        }
+        var settled = new java.util.ArrayList<net.minecraft.world.phys.Vec3>();
+        double[] startingX = new double[speeds.length];
+        helper.startSequence()
+                .thenExecuteFor(35, () -> world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class,
+                                new AABB(floor).inflate(18), entity -> entity.getTags().contains(tag)
+                                        && !platforms.contains(entity) && !supported.contains(entity) && !targets.contains(entity))
+                        .forEach(net.minecraft.world.entity.Entity::discard))
+                .thenWaitUntil(() -> {
+                    for (int i = 0; i < supported.size(); i++) {
+                        var item = supported.get(i);
+                        var body = EntityPhysicsElement.get(item).getRigidBody();
+                        double top = platforms.get(i).getBoundingBox().maxY;
+                        helper.assertTrue(body.isInWorld() && !body.isActive() && item.getY() >= top
+                                && item.getY() < top + 0.3, "Did not settle on " + types.get(i) + ": " + item.position() + " top " + top);
+                    }
+                    for (var item : targets) {
+                        helper.assertTrue(!EntityPhysicsElement.get(item).getRigidBody().isActive(),
+                                "Side contact target must start asleep");
+                    }
+                })
+                .thenExecute(() -> {
+                    supported.forEach(item -> settled.add(item.position()));
+                    for (int i = 0; i < speeds.length; i++) {
+                        startingX[i] = targets.get(i).getX();
+                    }
+                })
+                .thenExecuteFor(22, () -> {
+                    for (int i = 0; i < speeds.length; i++) {
+                        var player = pushers.get(i);
+                        player.setPos(Math.min(initialX + 1.15, player.getX() + speeds[i]), player.getY(), player.getZ());
+                        var velocity = EntityPhysicsElement.get(targets.get(i)).getRigidBody().getLinearVelocity(new Vector3f());
+                        peak[i] = Math.max(peak[i], velocity.x);
+                    }
+                })
+                .thenIdle(180)
+                .thenExecute(() -> {
+                    double[] travel = new double[speeds.length];
+                    double[] drift = new double[types.size()];
+                    for (int i = 0; i < speeds.length; i++) {
+                        travel[i] = targets.get(i).getX() - startingX[i];
+                        helper.assertValueEqual(targets.get(i).getItem().getCount(), i + 1, "Player contact count");
+                    }
+                    for (int i = 0; i < types.size(); i++) {
+                        drift[i] = supported.get(i).position().distanceTo(settled.get(i));
+                    }
+                    dev.lazurite.dropz.Dropz.LOGGER.info("Entity calibration (sneak, walk, sprint): body peak m/s {}, travel blocks {}; "
+                                    + "support drift over 202 ticks (ghast, sheep, boat, minecart) {}",
+                            java.util.Arrays.toString(peak), java.util.Arrays.toString(travel), java.util.Arrays.toString(drift));
+                    helper.assertTrue(peak[0] > 0.5 && peak[1] > peak[0] * 1.5 && peak[2] > peak[1] * 1.10,
+                            "Natural movement speeds should produce ordered kicks: " + java.util.Arrays.toString(peak));
+                    helper.assertTrue(java.util.Arrays.stream(drift).allMatch(value -> value < 0.04),
+                            "Stationary surfaces should not make sleeping items drift");
+                    platforms.forEach(net.minecraft.world.entity.Entity::discard);
+                })
+                .thenWaitUntil(() -> {
+                    for (int i = 0; i < supported.size(); i++) {
+                        helper.assertTrue(supported.get(i).getY() < settled.get(i).y - 0.25,
+                                "Item failed to fall after removing " + types.get(i));
+                    }
+                })
+                .thenExecute(() -> {
+                    targets.forEach(ItemEntity::discard);
+                    supported.forEach(ItemEntity::discard);
+                    for (var player : pushers) {
+                        world.removePlayerImmediately(player, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+                        NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
+                    }
+                    tickets.forEach(chunk -> world.setChunkForced(chunk.x, chunk.z, false));
+                })
+                .thenSucceed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 1600)
     public static void boundsProxyCountWithManyDropsAndMobs(GameTestHelper helper) {
         var world = helper.getLevel();
@@ -1122,7 +1366,8 @@ public final class DropzGameTests {
         helper.startSequence().thenWaitUntil(() -> {
             long simulated = drops.stream().filter(item -> EntityPhysicsElement.get(item).getRigidBody().isInWorld()).count();
             helper.assertValueEqual(simulated, 96L, "Bulk item count");
-            long proxies = space.getRigidBodyList().stream().filter(com.jme3.bullet.objects.PhysicsRigidBody::isKinematic)
+            long proxies = space.getRigidBodyList().stream()
+                    .filter(body -> body.getCollisionGroup() == com.jme3.bullet.collision.PhysicsCollisionObject.COLLISION_GROUP_16)
                     .filter(body -> {
                         var at = body.getPhysicsLocation(new Vector3f());
                         return Math.abs(at.x - floor.getX()) < 10 && Math.abs(at.z - floor.getZ()) < 10;
