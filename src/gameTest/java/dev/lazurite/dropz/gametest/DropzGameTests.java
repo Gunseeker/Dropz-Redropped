@@ -932,6 +932,109 @@ public final class DropzGameTests {
                 .thenSucceed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 700)
+    public static void measuresForcesOnTheFirstVerticalFluidContact(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var origin = new BlockPos(-313, 113, -231);
+        var bases = java.util.List.of(Blocks.STONE, Blocks.STONE, Blocks.STONE, Blocks.SOUL_SAND, Blocks.MAGMA_BLOCK);
+        var tickets = new java.util.ArrayList<ChunkPos>();
+        var items = new java.util.ArrayList<ItemEntity>();
+        var tag = "dropz_vertical_fluid_entry";
+        for (int i = 0; i < bases.size(); i++) {
+            var column = origin.east(i * 3);
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    var wall = column.offset(x, 0, z);
+                    var chunk = new ChunkPos(wall);
+                    if (level.setChunkForced(chunk.x, chunk.z, true)) {
+                        tickets.add(chunk);
+                    }
+                    level.setBlockAndUpdate(wall, (x == 0 && z == 0 ? bases.get(i) : Blocks.STONE).defaultBlockState());
+                    for (int y = 1; y <= 2; y++) {
+                        var liquid = i == 1 ? Blocks.LAVA : Blocks.WATER;
+                        level.setBlockAndUpdate(wall.above(y), (x == 0 && z == 0 ? liquid : Blocks.GLASS).defaultBlockState());
+                    }
+                    level.setBlockAndUpdate(wall.above(3), Blocks.AIR.defaultBlockState());
+                }
+            }
+            if (i >= 3) {
+                net.minecraft.world.level.block.BubbleColumnBlock.updateColumn(level, column.above(), bases.get(i).defaultBlockState());
+            }
+            var item = spawnAt(helper, column.above(3), new ItemStack(Items.NETHERITE_BLOCK), 0.06);
+            item.addTag(tag);
+            items.add(item);
+        }
+
+        var bodies = items.stream().map(item -> EntityPhysicsElement.get(item).getRigidBody()).toList();
+        var liquidEntryY = new float[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            var cell = origin.offset(i * 3, 2, 0);
+            liquidEntryY[i] = cell.getY() + level.getFluidState(cell).getHeight(level, cell) + 0.131f;
+        }
+        var result = new AtomicReference<float[][]>();
+        helper.startSequence()
+                .thenExecuteFor(15, () -> level.getEntitiesOfClass(ItemEntity.class, new AABB(origin).inflate(15),
+                                item -> item.getTags().contains(tag) && !items.contains(item))
+                        .forEach(ItemEntity::discard))
+                .thenWaitUntil(() -> helper.assertTrue(bodies.stream().allMatch(EntityRigidBody::isInWorld), "Fluid probes must join the space"))
+                .thenExecute(() -> {
+                    var first = bodies.getFirst();
+                    var space = first.getSpace();
+                    space.updateEntityBody(first, ignored -> {
+                        for (int i = 0; i < bodies.size(); i++) {
+                            var body = bodies.get(i);
+                            body.setPhysicsRotation(new Quaternion());
+                            body.setPhysicsLocation(new Vector3f(origin.getX() + i * 3 + 0.5f, liquidEntryY[i], origin.getZ() + 0.5f));
+                            body.setLinearVelocity(new Vector3f(0.5f, i < 2 ? -24 : -2, 0));
+                            body.setAngularVelocity(new Vector3f(0, 2, 0));
+                            body.setGravity(Vector3f.ZERO);
+                            body.activate();
+                        }
+                        space.addTickListener(new com.jme3.bullet.PhysicsTickListener() {
+                            @Override
+                            public void prePhysicsTick(com.jme3.bullet.PhysicsSpace physics, float dt) {}
+
+                            @Override
+                            public void physicsTick(com.jme3.bullet.PhysicsSpace physics, float dt) {
+                                if (result.get() != null) {
+                                    return;
+                                }
+                                var measurements = new float[bodies.size()][4];
+                                for (int i = 0; i < bodies.size(); i++) {
+                                    var body = bodies.get(i);
+                                    var velocity = body.getLinearVelocity(new Vector3f());
+                                    measurements[i][0] = velocity.y;
+                                    measurements[i][1] = body.getWaterImmersion() + body.getLavaImmersion();
+                                    measurements[i][2] = velocity.x;
+                                    measurements[i][3] = body.getAngularVelocity(new Vector3f()).y;
+                                }
+                                result.set(measurements);
+                                space.getWorkerThread().execute(() -> space.removeTickListener(this));
+                            }
+                        });
+                    });
+                })
+                .thenWaitUntil(() -> helper.assertTrue(result.get() != null, "Entry probes did not complete a substep"))
+                .thenExecute(() -> {
+                    var first = result.get();
+                    dev.lazurite.dropz.Dropz.LOGGER.info("DROPZ FIRST FLUID CONTACT (fast water, fast lava, slow water, up, down; "
+                                    + "vertical m/s, initial immersion, horizontal m/s, spin rad/s): {}",
+                            java.util.Arrays.deepToString(first));
+                    for (var probe : first) {
+                        helper.assertTrue(probe[1] < 0.001f, "Measure the first substep, before static immersion begins");
+                    }
+                    helper.assertTrue(first[0][0] < -23.8f && first[1][0] > first[0][0] + 5,
+                            "The first lava contact should brake the vertical entry without advancing the ordinary water response");
+                    helper.assertTrue(first[3][0] > first[2][0] + 0.015f && first[4][0] < first[2][0] - 0.008f,
+                            "The two column directions should affect the first contact in opposite directions");
+                    helper.assertTrue(Math.abs(first[1][2] - first[0][2]) < 0.002f && Math.abs(first[1][3] - first[0][3]) < 0.002f,
+                            "The swept entry should leave the initially dry sideways speed and spin alone");
+                    items.forEach(ItemEntity::discard);
+                    tickets.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, false));
+                })
+                .thenSucceed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 900)
     public static void measuresSubmergedVelocityDecay(GameTestHelper helper) {
         var world = helper.getLevel();
