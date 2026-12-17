@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.ItemEntityRenderer;
 import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemDisplayContext;
 import org.spongepowered.asm.mixin.Final;
@@ -39,13 +40,22 @@ abstract class ItemEntityRendererMixin extends EntityRenderer<ItemEntity> {
 
         var stack = item.getItem();
         var element = EntityPhysicsElement.get(item);
-        var rotation = Convert.toMinecraft(element.getPhysicsRotation(new Quaternion(), tickDelta));
+        var rotation = element.getPhysicsRotation(new Quaternion(), tickDelta);
+        var body = element.getRigidBody();
+        var position = body.getFrame().getLocation(new Vector3f(), tickDelta);
+        var aligned = body.getSpace().getPistonRenderOffset(body, position, rotation, tickDelta);
+        // LevelRenderer positions the pose stack using xOld/yOld/zOld.
+        double vanillaX = Mth.lerp(tickDelta, item.xOld, item.getX());
+        double vanillaY = Mth.lerp(tickDelta, item.yOld, item.getY());
+        double vanillaZ = Mth.lerp(tickDelta, item.zOld, item.getZ());
         var box = ((ItemStorage) item).getBox();
         var model = itemRenderer.getModel(stack, item.level(), null, 0);
 
         pose.pushPose();
         try {
-            pose.mulPose(rotation);
+            pose.translate(position.x + aligned.x - vanillaX, position.y + aligned.y - vanillaY,
+                    position.z + aligned.z - vanillaZ);
+            pose.mulPose(Convert.toMinecraft(rotation));
             if (box != null) {
                 var center = box.getCenter(new Vector3f());
                 pose.translate(-center.x, -center.y, -center.z);

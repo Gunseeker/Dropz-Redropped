@@ -24,6 +24,7 @@ final class DropzLoopbackClientSmoke {
     private final long started = System.nanoTime();
     private final ChargeClientSmoke charge = new ChargeClientSmoke();
     private final CreativeDropClientSmoke creative = new CreativeDropClientSmoke();
+    private final PistonFrameClientSmoke piston = new PistonFrameClientSmoke();
     private boolean pickupVerified;
     private boolean completed;
     private int settledTicks;
@@ -52,6 +53,7 @@ final class DropzLoopbackClientSmoke {
         if (level == null || player == null || !Dropz.isEnabled(level) || DropzNetwork.serverRules() == null) {
             return;
         }
+        boolean pistonVerified = piston.tick(client);
         if (original == null) {
             original = ClientConfig.preferences();
             originalSlabs = player.getInventory().countItem(Items.OAK_SLAB);
@@ -90,7 +92,7 @@ final class DropzLoopbackClientSmoke {
             pickupVerified = true;
         }
         if (pickupVerified) {
-            if (!creative.tick(client)) {
+            if (!creative.tick(client) || !pistonVerified) {
                 return;
             }
             completed = true;

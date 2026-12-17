@@ -41,6 +41,7 @@ final class DropzClientSmoke {
     private final ConfigScreenClientSmoke config = new ConfigScreenClientSmoke();
     private final CreativeDropClientSmoke creative = new CreativeDropClientSmoke();
     private final RestingDropClientSmoke resting = new RestingDropClientSmoke();
+    private final PistonFrameClientSmoke piston = new PistonFrameClientSmoke();
     private ClientLevel testLevel;
     private boolean disconnecting;
     private boolean completed;
@@ -130,7 +131,7 @@ final class DropzClientSmoke {
             }
         }
         if (verified.size() == fixtures.size() && charge.tick(client) && config.tick(client, fixtures.getFirst().id())
-                && creative.tick(client) && resting.tick(client)) {
+                && creative.tick(client) && resting.tick(client) && piston.tick(client)) {
             server.submit(() -> {
                 var player = server.getPlayerList().getPlayer(playerId);
                 if (player != null) {

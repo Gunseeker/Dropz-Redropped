@@ -22,6 +22,7 @@ final class DropzDedicatedSmoke {
     private long started;
     private ServerPlayer player;
     private ItemEntity item;
+    private PistonRenderFixture pistons;
     private double surfaceY;
     private boolean settled;
     private boolean maximumThrow;
@@ -56,6 +57,7 @@ final class DropzDedicatedSmoke {
         if (!level.addFreshEntity(item)) {
             throw new IllegalStateException("Could not add the dedicated Dropz item fixture");
         }
+        pistons = new PistonRenderFixture(level, player.blockPosition().offset(-6, 2, -4));
         player.getInventory().setItem(0, new ItemStack(Items.CLAY_BALL, 5));
         player.inventoryMenu.broadcastFullState();
     }
@@ -73,6 +75,9 @@ final class DropzDedicatedSmoke {
     }
 
     private void tick(ServerTickEvent.Post event) {
+        if (pistons != null && !player.hasDisconnected()) {
+            pistons.extendWhenSettled(player.serverLevel());
+        }
         if (!settled && Rayon.isSimulated(item)) {
             var position = EntityPhysicsElement.get(item).getPhysicsLocation(new Vector3f(), 1);
             if (position.y >= surfaceY && position.y < surfaceY + 0.5
@@ -87,6 +92,7 @@ final class DropzDedicatedSmoke {
             Dropz.LOGGER.info("DROPZ DEDICATED SMOKE PASS: model-derived collision, maximum charged throw, and validated use-key pickup");
         }
         if (passed && event.getServer().getPlayerList().getPlayerCount() == 0) {
+            pistons.remove(player.serverLevel());
             event.getServer().halt(false);
         } else if (System.nanoTime() - started > TimeUnit.SECONDS.toNanos(150)) {
             throw new IllegalStateException("Dropz dedicated smoke did not finish. Settled=" + settled + ", charged=" + maximumThrow + ", pickup=" + passed);

@@ -17,10 +17,14 @@ final class RestingDropClientSmoke {
     private volatile Pose serverPose;
     private boolean started;
     private boolean supportRemoved;
+    private boolean completed;
     private int restingTicks;
     private int checkedTicks;
 
     boolean tick(Minecraft client) {
+        if (completed) {
+            return true;
+        }
         var server = client.getSingleplayerServer();
         var playerId = client.player.getUUID();
         if (!started) {
@@ -70,6 +74,7 @@ final class RestingDropClientSmoke {
                         entity.discard();
                     }
                 });
+                completed = true;
                 Dropz.LOGGER.info("DROPZ RESTING SNAPSHOT PASS: client stayed at the resting pose with an absent local shelf and resumed motion");
                 return true;
             }
