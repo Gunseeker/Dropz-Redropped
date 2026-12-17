@@ -1039,12 +1039,26 @@ public final class DropzGameTests {
             item.addTag("dropz_recovery");
             items.add(item);
         }
+        var pile = java.util.List.of(
+                new ItemEntity(world, room[0].getX() + 0.5, room[0].getY() + 0.23, room[0].getZ() + 0.18,
+                        new ItemStack(Items.EMERALD, 2), 0, 0, 0),
+                new ItemEntity(world, room[0].getX() + 0.5, room[0].getY() + 0.23, room[0].getZ() + 0.82,
+                        new ItemStack(Items.AMETHYST_SHARD, 3), 0, 0, 0));
+        for (var item : pile) {
+            item.setNeverPickUp();
+            item.addTag("dropz_recovery");
+            helper.assertTrue(world.addFreshEntity(item), "Could not add the placement pile fixture");
+        }
         var started = new java.util.ArrayList<net.minecraft.world.phys.Vec3>();
         helper.startSequence()
                 .thenWaitUntil(() -> {
                     for (var item : items) {
                         var body = EntityPhysicsElement.get(item).getRigidBody();
                         helper.assertTrue(body.isInWorld() && !body.isActive(), "Placement fixture must sleep before the block appears");
+                    }
+                    for (var item : pile) {
+                        var body = EntityPhysicsElement.get(item).getRigidBody();
+                        helper.assertTrue(body.isInWorld() && !body.isActive(), "Crowded placement fixture must start at rest");
                     }
                 })
                 .thenExecute(() -> {
@@ -1072,12 +1086,19 @@ public final class DropzGameTests {
                         kicks |= index < room.length - 1 && body.getLinearVelocity(new Vector3f()).lengthSquared() > 0.08f;
                         helper.assertValueEqual(item.getItem().getCount(), 4, "Placement conserved item count");
                     }
+                    for (var item : pile) {
+                        var box = EntityPhysicsElement.get(item).getRigidBody().getCurrentMinecraftBoundingBox().deflate(0.008);
+                        helper.assertTrue(item.isAlive() && !box.intersects(new AABB(room[0])),
+                                "Placement must clear the pile without removing any of its drops");
+                    }
+                    helper.assertValueEqual(pile.stream().mapToInt(item -> item.getItem().getCount()).sum(), 5, "Crowded placement kept both stacks");
                     helper.assertTrue(kicks, "Placed shapes should leave drops moving after their overlap has cleared");
                     helper.assertTrue(Math.abs(items.getFirst().getX() - started.getFirst().x) < 0.2,
                             "Recovery crossed a neighboring glass block");
                 })
                 .thenExecute(() -> {
                     items.forEach(ItemEntity::discard);
+                    pile.forEach(ItemEntity::discard);
                     if (ticket) {
                         world.setChunkForced(chunk.x, chunk.z, false);
                     }
