@@ -13,6 +13,8 @@ java {
 def rayonArtifacts = providers.gradleProperty('rayonArtifacts').orElse('../Rayon/build/libs')
 def rayon = "dev.lazurite:rayon-neoforge:${rayon_version}"
 def bullet = "com.github.stephengold:Libbulletjme:${libbulletjme_version}"
+def compatibilityMods = providers.gradleProperty('compatibilityMods')
+def testDirectory = { String name -> file("run/${compatibilityMods.isPresent() ? 'compat-' : ''}${name}") }
 
 repositories {
     mavenCentral()
@@ -73,14 +75,14 @@ neoForge {
         }
         gameTestServer {
             type = 'gameTestServer'
-            gameDirectory = file('run/gametest')
+            gameDirectory = testDirectory('gametest')
             sourceSet = sourceSets.gameTest
             loadedMods = [mods.dropz_test]
             systemProperty 'neoforge.enabledGameTestNamespaces', 'dropz_test'
         }
         dedicatedSmokeServer {
             server()
-            gameDirectory = file('run/dedicated-smoke')
+            gameDirectory = testDirectory('dedicated-smoke')
             sourceSet = sourceSets.gameTest
             loadedMods = [mods.dropz_test]
             systemProperty 'dropz.dedicatedSmoke', 'true'
@@ -88,7 +90,7 @@ neoForge {
         }
         dedicatedSmokeClient {
             client()
-            gameDirectory = file('run/loopback-client')
+            gameDirectory = testDirectory('loopback-client')
             sourceSet = sourceSets.gameTest
             loadedMods = [mods.dropz_test]
             systemProperty 'dropz.dedicatedSmoke', 'true'
@@ -96,7 +98,7 @@ neoForge {
         }
         clientSmoke {
             client()
-            gameDirectory = file('run/client-smoke')
+            gameDirectory = testDirectory('client-smoke')
             sourceSet = sourceSets.gameTest
             loadedMods = [mods.dropz_test]
             systemProperty 'dropz.clientSmoke', 'true'
@@ -132,21 +134,23 @@ tasks.named('jar', Jar) {
 
 def installGameTestMod = tasks.register('installGameTestMod', Copy) {
     from tasks.named('jar')
-    into layout.projectDirectory.dir('run/gametest/mods')
+    if (compatibilityMods.isPresent()) { from(fileTree(compatibilityMods.get()) { include '*.jar' }) }
+    into new File(testDirectory('gametest'), 'mods')
 }
 tasks.named('runGameTestServer') {
     dependsOn installGameTestMod
 }
 
 def prepareClientSmokeWorld = tasks.register('prepareClientSmokeWorld', Copy) {
-    from layout.projectDirectory.dir('run/gametest/world')
-    into layout.projectDirectory.dir('run/client-smoke/saves/dropz-smoke')
+    from new File(testDirectory('gametest'), 'world')
+    into new File(testDirectory('client-smoke'), 'saves/dropz-smoke')
     exclude 'session.lock', 'playerdata/**', 'stats/**', 'advancements/**'
     dependsOn tasks.named('runGameTestServer')
 }
 def installClientSmokeMod = tasks.register('installClientSmokeMod', Copy) {
     from tasks.named('jar')
-    into layout.projectDirectory.dir('run/client-smoke/mods')
+    if (compatibilityMods.isPresent()) { from(fileTree(compatibilityMods.get()) { include '*.jar' }) }
+    into new File(testDirectory('client-smoke'), 'mods')
 }
 tasks.named('runClientSmoke') {
     dependsOn prepareClientSmokeWorld, installClientSmokeMod
@@ -154,9 +158,10 @@ tasks.named('runClientSmoke') {
 
 def installDedicatedSmokeMod = tasks.register('installDedicatedSmokeMod', Copy) {
     from tasks.named('jar')
-    into layout.projectDirectory.dir('run/dedicated-smoke/mods')
+    if (compatibilityMods.isPresent()) { from(fileTree(compatibilityMods.get()) { include '*.jar' }) }
+    into new File(testDirectory('dedicated-smoke'), 'mods')
     doLast {
-        file('run/dedicated-smoke/server.properties').text = '''
+        new File(testDirectory('dedicated-smoke'), 'server.properties').text = '''
 server-ip=127.0.0.1
 server-port=25594
 difficulty=peaceful
@@ -173,7 +178,8 @@ simulation-distance=5
 
 def installLoopbackClientMod = tasks.register('installLoopbackClientMod', Copy) {
     from tasks.named('jar')
-    into layout.projectDirectory.dir('run/loopback-client/mods')
+    if (compatibilityMods.isPresent()) { from(fileTree(compatibilityMods.get()) { include '*.jar' }) }
+    into new File(testDirectory('loopback-client'), 'mods')
 }
 tasks.named('runDedicatedSmokeServer') {
     dependsOn installDedicatedSmokeMod
