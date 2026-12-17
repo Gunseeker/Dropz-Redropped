@@ -42,6 +42,8 @@ final class DropzClientSmoke {
     private final CreativeDropClientSmoke creative = new CreativeDropClientSmoke();
     private final RestingDropClientSmoke resting = new RestingDropClientSmoke();
     private final PistonFrameClientSmoke piston = new PistonFrameClientSmoke();
+    private final ItemEffectClientSmoke effects = new ItemEffectClientSmoke();
+    private final ParticlePerformanceClientSmoke particlePerformance = new ParticlePerformanceClientSmoke();
     private ClientLevel testLevel;
     private boolean disconnecting;
     private boolean completed;
@@ -56,7 +58,7 @@ final class DropzClientSmoke {
             return;
         }
         var client = Minecraft.getInstance();
-        if (System.nanoTime() - started > TimeUnit.SECONDS.toNanos(90)) {
+        if (System.nanoTime() - started > TimeUnit.SECONDS.toNanos(Boolean.getBoolean("dropz.particleBenchmark") ? 140 : 90)) {
             throw new IllegalStateException("Dropz client smoke timed out. Verified " + verified
                     + ", expected " + fixtures + ", server positions " + serverPositions);
         }
@@ -74,6 +76,7 @@ final class DropzClientSmoke {
         if (client.level == null || client.player == null || server == null || !Dropz.isEnabled(client.level)) {
             return;
         }
+        boolean effectsVerified = effects.tick(client);
         var playerId = client.player.getUUID();
         if (testLevel == null) {
             testLevel = client.level;
@@ -131,7 +134,7 @@ final class DropzClientSmoke {
             }
         }
         if (verified.size() == fixtures.size() && charge.tick(client) && config.tick(client, fixtures.getFirst().id())
-                && creative.tick(client) && resting.tick(client) && piston.tick(client)) {
+                && creative.tick(client) && resting.tick(client) && piston.tick(client) && effectsVerified && particlePerformance.tick(client)) {
             server.submit(() -> {
                 var player = server.getPlayerList().getPlayer(playerId);
                 if (player != null) {
@@ -160,7 +163,7 @@ final class DropzClientSmoke {
         var body = EntityPhysicsElement.get(item).getRigidBody();
         var frame = body.getFrame();
         var localPosition = frame.getLocation(new Vector3f(), 1);
-        if (localPosition.distance(serverPosition) > 0.14f || Math.abs(localPosition.y - fixture.floorY()) > 0.6f
+        if (body.isActive() || localPosition.distance(serverPosition) > 0.14f || Math.abs(localPosition.y - fixture.floorY()) > 0.6f
                 || body.getLinearVelocity(new Vector3f()).length() > 0.06f
                 || body.getAngularVelocity(new Vector3f()).length() > 0.12f) {
             return false;

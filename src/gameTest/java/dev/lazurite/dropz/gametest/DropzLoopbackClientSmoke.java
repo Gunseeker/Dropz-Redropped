@@ -25,6 +25,7 @@ final class DropzLoopbackClientSmoke {
     private final ChargeClientSmoke charge = new ChargeClientSmoke();
     private final CreativeDropClientSmoke creative = new CreativeDropClientSmoke();
     private final PistonFrameClientSmoke piston = new PistonFrameClientSmoke();
+    private final ItemEffectClientSmoke effects = new ItemEffectClientSmoke();
     private boolean pickupVerified;
     private boolean completed;
     private int settledTicks;
@@ -54,6 +55,7 @@ final class DropzLoopbackClientSmoke {
             return;
         }
         boolean pistonVerified = piston.tick(client);
+        boolean effectsVerified = effects.tick(client);
         if (original == null) {
             original = ClientConfig.preferences();
             originalSlabs = player.getInventory().countItem(Items.OAK_SLAB);
@@ -92,7 +94,7 @@ final class DropzLoopbackClientSmoke {
             pickupVerified = true;
         }
         if (pickupVerified) {
-            if (!creative.tick(client) || !pistonVerified) {
+            if (!creative.tick(client) || !pistonVerified || !effectsVerified) {
                 return;
             }
             completed = true;

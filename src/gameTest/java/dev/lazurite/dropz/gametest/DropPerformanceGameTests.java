@@ -1,0 +1,208 @@
+package dev.lazurite.dropz.gametest;
+
+import dev.lazurite.dropz.Dropz;
+import dev.lazurite.dropz.effect.ItemEffectAccess;
+import dev.lazurite.dropz.effect.ItemEffects;
+import dev.lazurite.dropz.util.Config;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+import java.lang.management.ManagementFactory;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import static dev.lazurite.dropz.gametest.MaterialGameTests.body;
+
+@GameTestHolder("dropz_perf")
+@PrefixGameTestTemplate(false)
+public final class DropPerformanceGameTests {
+    @GameTest(template = "empty", batch = "z_performance", timeoutTicks = 4200)
+    public static void measuresActiveSleepingAndAffectedPiles(GameTestHelper helper) {
+        java.util.logging.Logger.getLogger("com.jme3").setLevel(java.util.logging.Level.WARNING);
+        boolean baseline = Boolean.getBoolean("dropz.baseline");
+        var sequence = helper.startSequence();
+        var origin = new BlockPos(1180, 147, -643);
+        var config = Config.gameplay();
+        for (int size : new int[]{100, 500, 1000}) {
+            var scenario = new Probe(helper, origin, size, "ordinary");
+            sequence.thenExecute(scenario::spawn).thenIdle(8)
+                    .thenExecute(scenario::begin).thenExecuteFor(70, scenario::sample)
+                    .thenExecute(() -> scenario.finish("active")).thenIdle(130).thenWaitUntil(scenario::waitForSleep)
+                    .thenExecute(scenario::begin).thenExecuteFor(70, scenario::sample)
+                    .thenExecute(() -> scenario.finish("rested")).thenExecute(scenario::remove).thenIdle(12);
+        }
+        var aerodynamics = new Probe(helper, origin, 500, "aero");
+        sequence.thenExecute(aerodynamics::spawn).thenIdle(8)
+                .thenExecute(aerodynamics::begin).thenExecuteFor(85, aerodynamics::sample)
+                .thenExecute(() -> aerodynamics.finish("aero")).thenExecute(aerodynamics::remove).thenIdle(12);
+        if (!baseline) {
+            var mixed = new Probe(helper, origin, 500, "mixed");
+            sequence.thenExecute(mixed::spawn).thenIdle(8).thenExecute(mixed::begin)
+                    .thenExecuteFor(70, () -> {
+                        mixed.applyEffects(25);
+                        mixed.sample();
+                    }).thenExecute(() -> mixed.finish("effects_5pct"))
+                    .thenExecute(mixed::begin).thenExecuteFor(70, () -> {
+                        mixed.applyEffects(500);
+                        mixed.sample();
+                    }).thenExecute(() -> mixed.finish("effects_all"))
+                    .thenIdle(170).thenExecute(mixed::checkReleasedEffects)
+                    .thenExecute(mixed::remove).thenIdle(12);
+            var disabled = new Probe(helper, origin, 500, "ordinary");
+            sequence.thenExecute(() -> {
+                Config.save(new Config.Gameplay(config.normalDropStrength(), config.enableSneakingThrows(), config.enableChargedThrowing(),
+                        config.chargeTickInterval(), config.doItemCombination(), config.doBuoyancy(), config.allowPersonalPickupModes(),
+                        config.enableEntityInteractions(), config.enableProjectileInteractions(), false, false));
+                disabled.spawn();
+            }).thenIdle(8).thenExecute(disabled::begin).thenExecuteFor(70, disabled::sample)
+                    .thenExecute(() -> disabled.finish("both_disabled")).thenExecute(disabled::remove)
+                    .thenExecute(() -> Config.save(config));
+        }
+        sequence.thenSucceed();
+    }
+
+    private static final class Probe {
+        private final GameTestHelper helper;
+        private final BlockPos origin;
+        private final int count;
+        private final String mode;
+        private final long[] ticks = new long[90];
+        private final float[] airborneSpeed = new float[4];
+        private final com.jme3.math.Vector3f velocity = new com.jme3.math.Vector3f();
+        private final List<ItemEntity> items = new ArrayList<>();
+        private MaterialGameTests.Fixture area;
+        private int index;
+        private int active;
+        private int sampledActive;
+        private int sampledSleeping;
+        private long allocationStart;
+        private long gcStart;
+        private long workerCpuStart;
+        private long workerAllocatedStart;
+        private long workerId;
+
+        private Probe(GameTestHelper helper, BlockPos origin, int count, String mode) {
+            this.helper = helper;
+            this.origin = origin;
+            this.count = count;
+            this.mode = mode;
+        }
+
+        void spawn() {
+            area = new MaterialGameTests.Fixture(helper, origin, "benchmark");
+            int width = (int) Math.ceil(Math.sqrt(count));
+            for (int x = -2; x <= width * 2 + 1; x++) {
+                for (int z = -2; z <= width * 2 + 1; z++) {
+                    area.floor(origin.offset(x, 0, z), Blocks.STONE);
+                }
+            }
+            area.cleanOldDrops();
+            var light = List.of(Items.PAPER, Items.ELYTRA, Items.FEATHER, Items.PHANTOM_MEMBRANE);
+            for (int i = 0; i < count; i++) {
+                var type = mode.equals("ordinary") ? Items.WHITE_WOOL : light.get(i % light.size());
+                var item = area.drop(origin.offset(i % width * 2, 0, i / width * 2), type, mode.equals("ordinary") ? 12 : 24);
+                item.setNeverPickUp();
+                items.add(item);
+            }
+        }
+
+        void begin() {
+            active = 0;
+            sampledActive = 0;
+            sampledSleeping = 0;
+            index = 0;
+            workerId = body(items.getFirst()).getSpace().getWorkerThread().threadId();
+            allocationStart = allocatedBytes(Thread.currentThread().threadId());
+            workerAllocatedStart = allocatedBytes(workerId);
+            workerCpuStart = ManagementFactory.getThreadMXBean().getThreadCpuTime(workerId);
+            gcStart = gcMillis();
+        }
+
+        void waitForSleep() {
+            helper.assertTrue(items.stream().allMatch(item -> body(item).isInWorld() && !body(item).isActive()),
+                    "The rested benchmark should sample only sleeping bodies");
+        }
+
+        void sample() {
+            var server = helper.getLevel().getServer();
+            var buffer = server.getTickTimesNanos();
+            int previousTick = Math.floorMod(server.getTickCount() - 1, buffer.length);
+            ticks[index++] = buffer[previousTick];
+            if (index == 1 || index % 14 == 0) {
+                int awake = 0;
+                int sleeping = 0;
+                for (var item : items) {
+                    var body = body(item);
+                    if (body.isInWorld()) {
+                        if (body.isActive()) awake++;
+                        else sleeping++;
+                    }
+                }
+                active = Math.max(active, awake);
+                sampledActive = awake;
+                sampledSleeping = sleeping;
+                if (mode.equals("aero")) {
+                    for (int i = 0; i < airborneSpeed.length; i++) {
+                        var item = items.get(i);
+                        if (item.getY() > origin.getY() + 3 && item.getY() < origin.getY() + 21) {
+                            airborneSpeed[i] = Math.min(airborneSpeed[i], body(item).getLinearVelocity(velocity).y);
+                        }
+                    }
+                }
+            }
+        }
+
+        void applyEffects(int limit) {
+            if (index != 0 && index != 37) return;
+            var levitation = new MobEffectInstance(MobEffects.LEVITATION, 24);
+            var glowing = new MobEffectInstance(MobEffects.GLOWING, 28);
+            var slow = new MobEffectInstance(MobEffects.SLOW_FALLING, 32);
+            for (int i = 0; i < limit; i++) {
+                ItemEffects.apply(items.get(i), i % 3 == 0 ? levitation : i % 3 == 1 ? glowing : slow);
+            }
+        }
+
+        void checkReleasedEffects() {
+            helper.assertTrue(items.stream().noneMatch(item -> ((ItemEffectAccess) item).dropz$getEffectState() != null),
+                    "Expired effects retained their containers");
+        }
+
+        void finish(String label) {
+            long bytes = allocatedBytes(Thread.currentThread().threadId()) - allocationStart;
+            long workerBytes = allocatedBytes(workerId) - workerAllocatedStart;
+            long workerCpu = ManagementFactory.getThreadMXBean().getThreadCpuTime(workerId) - workerCpuStart;
+            long gc = gcMillis() - gcStart;
+            Arrays.sort(ticks, 0, index);
+            double mean = Arrays.stream(ticks, 0, index).average().orElse(0) / 1e6;
+            double p95 = ticks[(int) (index * 0.95) - 1] / 1e6;
+            Dropz.LOGGER.info("DROPZ PERF {} {} drops: mean {} ms, p95 {} ms, server-thread bytes/tick {}, worker bytes/tick {}, worker CPU ms/tick {}, GC {} ms, peak active {}, end active/sleeping {}/{}",
+                    label, count, mean, p95, bytes / index, workerBytes / index, workerCpu / (index * 1e6),
+                    gc, active, sampledActive, sampledSleeping);
+            if (mode.equals("aero")) {
+                Dropz.LOGGER.info("DROPZ PERF descent m/s (paper, elytra, feather, membrane): {}", Arrays.toString(airborneSpeed));
+            }
+        }
+
+        void remove() {
+            area.close();
+        }
+
+        private static long allocatedBytes(long threadId) {
+            return ManagementFactory.getThreadMXBean() instanceof com.sun.management.ThreadMXBean bean
+                    ? bean.getThreadAllocatedBytes(threadId) : 0;
+        }
+
+        private static long gcMillis() {
+            return ManagementFactory.getGarbageCollectorMXBeans().stream().mapToLong(bean -> Math.max(0, bean.getCollectionTime())).sum();
+        }
+    }
+}

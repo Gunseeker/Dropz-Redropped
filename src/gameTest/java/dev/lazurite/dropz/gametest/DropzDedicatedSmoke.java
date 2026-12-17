@@ -24,6 +24,7 @@ final class DropzDedicatedSmoke {
     private ServerPlayer player;
     private ItemEntity item;
     private PistonRenderFixture pistons;
+    private ItemEntity effectSubject;
     private double surfaceY;
     private boolean settled;
     private boolean maximumThrow;
@@ -53,7 +54,7 @@ final class DropzDedicatedSmoke {
         player.setHealth(player.getMaxHealth());
         var level = player.serverLevel();
         level.getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(6),
-                drop -> drop.getTags().contains("dropz_loopback_pickup")).forEach(ItemEntity::discard);
+                drop -> drop.getTags().contains("dropz_loopback_pickup") || drop.getTags().contains("dropz_loopback_charge")).forEach(ItemEntity::discard);
         var floor = player.blockPosition().offset(0, -1, 2);
         level.setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
         surfaceY = floor.getY() + 1;
@@ -65,12 +66,16 @@ final class DropzDedicatedSmoke {
             throw new IllegalStateException("Could not add the dedicated Dropz item fixture");
         }
         pistons = new PistonRenderFixture(level, player.blockPosition().offset(-6, 2, -4));
-        player.getInventory().setItem(0, new ItemStack(Items.CLAY_BALL, 5));
+        effectSubject = ItemEffectRenderFixture.spawn(player);
+        var charge = new ItemStack(Items.CLAY_BALL, 5);
+        charge.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Dropz loopback charge fixture"));
+        player.getInventory().setItem(0, charge);
         player.inventoryMenu.broadcastFullState();
     }
 
     private void toss(ItemTossEvent event) {
         if (event.getPlayer() == player && event.getEntity().getItem().is(Items.CLAY_BALL)) {
+            event.getEntity().addTag("dropz_loopback_charge");
             float speed = EntityPhysicsElement.get(event.getEntity()).getRigidBody().getLinearVelocity(new Vector3f()).length();
             if (Math.abs(speed - 20f) < 0.01f && event.getEntity().getItem().getCount() == 1) {
                 if (maximumThrow) {
@@ -100,6 +105,7 @@ final class DropzDedicatedSmoke {
         }
         if (player != null && event.getServer().getPlayerList().getPlayerCount() == 0) {
             pistons.remove(player.serverLevel());
+            effectSubject.discard();
             if (!passed) {
                 throw new IllegalStateException("The loopback client disconnected before completing the dedicated fixture");
             }

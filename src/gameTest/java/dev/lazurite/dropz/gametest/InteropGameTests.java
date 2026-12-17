@@ -1,6 +1,9 @@
 package dev.lazurite.dropz.gametest;
 
 import dev.lazurite.dropz.Dropz;
+import dev.lazurite.dropz.effect.ItemEffects;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import dev.lazurite.dropz.pickup.PickupMode;
 import dev.lazurite.dropz.pickup.ServerPickup;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
@@ -58,6 +61,8 @@ public final class InteropGameTests {
         var hopperDrop = area.drop(hopperPos, new ItemStack(Items.IRON_NUGGET, 13), 2.4);
         var itemBody = body(item);
         var hopperBody = body(hopperDrop);
+        ItemEffects.apply(hopperDrop, new MobEffectInstance(MobEffects.INVISIBILITY, 160));
+        ItemEffects.apply(hopperDrop, new MobEffectInstance(MobEffects.GLOWING, 160));
         var testPlayer = new net.neoforged.neoforge.common.util.FakePlayer(world,
                 new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzAutomation"));
         ServerPickup.setPreference(testPlayer, PickupMode.DISABLED);
@@ -116,6 +121,10 @@ public final class InteropGameTests {
         var soul = area.drop(b, Items.STICK, 1.08);
         var variant = area.drop(c, new ItemStack(Items.PAPER, 4), 1.08);
         var netherite = area.drop(b.east(), Items.NETHERITE_SWORD, 1.25);
+        var temporaryFloor = c.west();
+        area.floor(temporaryFloor, burnt ? Blocks.OAK_PLANKS : Blocks.NETHERRACK);
+        var temporary = area.drop(temporaryFloor, Items.PAPER, 1.12);
+        ItemEffects.apply(temporary, new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 250));
         var protectedStack = new ItemStack(DropzGameTests.OFFSET_PROBE.get(), 3);
         protectedStack.set(DataComponents.FIRE_RESISTANT, net.minecraft.util.Unit.INSTANCE);
         var immune = area.drop(c.east(), protectedStack, 1.08);
@@ -125,7 +134,7 @@ public final class InteropGameTests {
             helper.assertTrue(fire.onGround() && variant.onGround() && !body(fire).isActive() && !body(variant).isActive(),
                     "Fire should reach sleeping items");
         }).thenExecute(() -> {
-            for (var pos : List.of(a, b, c, b.east(), c.east())) {
+            for (var pos : List.of(a, b, c, b.east(), c.east(), temporaryFloor)) {
                 if (burnt && (pos.equals(b) || pos.equals(b.east()))) {
                     world.setBlockAndUpdate(pos.above(), Blocks.SOUL_FIRE.defaultBlockState());
                 } else {
@@ -142,10 +151,12 @@ public final class InteropGameTests {
             helper.assertTrue(fire.isRemoved() && soul.isRemoved() && variant.isRemoved(), "All ordinary fire probes should be destroyed");
             helper.assertTrue(bodies.stream().noneMatch(dev.lazurite.rayon.impl.bullet.collision.body.EntityRigidBody::isInWorld),
                     "Fire destruction left a physics body");
+            helper.assertTrue(temporary.isAlive() && temporary.fireImmune() && !temporary.getItem().has(DataComponents.FIRE_RESISTANT),
+                    "Entity-only Fire Resistance did not protect the item");
             helper.assertTrue(netherite.isAlive() && immune.isAlive(), "Fire resistance must protect vanilla and component-defined items");
         }).thenExecute(() -> {
             Dropz.LOGGER.info("DROPZ FIRE PASS: vanilla fire, soul fire, Burnt replacement={}, sleeping drops and fire resistance", burnt);
-            for (var pos : List.of(a, b, c, b.east(), c.east())) {
+            for (var pos : List.of(a, b, c, b.east(), c.east(), temporaryFloor)) {
                 world.removeBlock(pos.above(), false);
                 world.removeBlock(pos, false);
             }
@@ -207,6 +218,7 @@ public final class InteropGameTests {
             helper.assertTrue(handler.insertItem(0, new ItemStack(Items.BRICK), false).isEmpty(),
                     "Could not occupy the stopped belt with a native stack");
             charged.set(area.drop(path.get(2), marker.copy(), 3.2));
+            ItemEffects.apply(charged.get(), new MobEffectInstance(MobEffects.INVISIBILITY, 475));
         }).thenWaitUntil(() -> {
             var item = charged.get();
             helper.assertTrue(item.isAlive() && !body(item).isActive(), "A stationary occupied belt must leave the drop in the world");
@@ -217,14 +229,16 @@ public final class InteropGameTests {
             var item = charged.get();
             helper.assertTrue(Math.abs(kineticSpeed(world.getBlockEntity(origin))) > 0, "The real Create motor must drive the belt");
             helper.assertTrue(item.isAlive() && body(item).isInWorld() && item.getItem().getCount() == 11
-                    && ItemStack.isSameItemSameComponents(item.getItem(), marker),
-                    "The first insertion must leave the original 11-item remainder and body");
+                    && ItemStack.isSameItemSameComponents(item.getItem(), marker) && ItemEffects.has(item, ItemEffects.INVISIBLE),
+                    "The first insertion must leave the original 11-item remainder, body, and temporary effect");
         }).thenWaitUntil(() -> {
             var item = charged.get();
             helper.assertTrue(item.isRemoved() && !body(item).isInWorld(), "Create must consume the original entity and release its body");
         }).thenWaitUntil(() -> {
             var escaped = world.getEntitiesOfClass(ItemEntity.class, bound, item -> item != charged.get()
                     && item.getItem().getHoverName().equals(label) && body(item).isInWorld());
+            helper.assertTrue(escaped.stream().noneMatch(item -> ItemEffects.has(item, ItemEffects.INVISIBLE)),
+                    "Ejected stacks picked up a transient effect from inventory");
             helper.assertTrue(escaped.stream().allMatch(item -> ItemStack.isSameItemSameComponents(item.getItem(), marker)),
                     "Create transport must retain the original stack components");
             helper.assertValueEqual(escaped.stream().mapToInt(item -> item.getItem().getCount()).sum(), 75,
@@ -294,6 +308,7 @@ public final class InteropGameTests {
         var stack = new ItemStack(Items.LAPIS_LAZULI, 19);
         stack.set(DataComponents.CUSTOM_NAME, Component.literal("Dropz vacuum collection probe"));
         var item = area.drop(origin.east(3).below(), stack.copy(), 1.6);
+        ItemEffects.apply(item, new MobEffectInstance(MobEffects.GLOWING, 400));
         var rigidBody = body(item);
         var start = new double[1];
         helper.startSequence().thenWaitUntil(() -> helper.assertTrue(rigidBody.isInWorld() && !rigidBody.isActive(),

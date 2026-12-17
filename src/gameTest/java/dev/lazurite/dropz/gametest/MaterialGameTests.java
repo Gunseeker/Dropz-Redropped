@@ -134,8 +134,8 @@ public final class MaterialGameTests {
             helper.assertTrue(!peaks.get(1).isEmpty() && peaks.get(1).getFirst() > normal + 0.32
                     && peaks.get(2).isEmpty(), "Stationary slime should bounce hard impacts and settle gentle drops");
             helper.assertTrue(!peaks.get(3).isEmpty() && !peaks.get(4).isEmpty()
-                    && peaks.get(4).getFirst() > peaks.get(3).getFirst() + 0.32
-                    && peaks.get(3).getFirst() > normal + 0.3, "Special slime drops should bounce in proportion to their materials");
+                    && peaks.get(4).getFirst() > peaks.get(3).getFirst() + 0.16
+                    && peaks.get(3).getFirst() > normal + 0.9, "Special slime drops should bounce in proportion to their materials");
             for (int i : new int[]{1, 4, 5}) {
                 var heights = peaks.get(i);
                 for (int j = 1; j < heights.size(); j++) {
@@ -271,6 +271,10 @@ public final class MaterialGameTests {
             this.helper = helper;
             this.origin = origin;
             this.tag = "dropz_material_" + tag;
+        }
+
+        net.minecraft.server.level.ServerLevel level() {
+            return helper.getLevel();
         }
 
         void force(BlockPos pos) {

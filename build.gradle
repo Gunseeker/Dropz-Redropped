@@ -14,6 +14,8 @@ def rayonArtifacts = providers.gradleProperty('rayonArtifacts').orElse('../Rayon
 def rayon = "dev.lazurite:rayon-neoforge:${rayon_version}"
 def bullet = "com.github.stephengold:Libbulletjme:${libbulletjme_version}"
 def compatibilityMods = providers.gradleProperty('compatibilityMods')
+def baselinePackage = providers.gradleProperty('baselinePackage')
+def performanceDirectory = file(baselinePackage.isPresent() ? 'run/perf-baseline' : 'run/perf-current')
 def testDirectory = { String name -> file("run/${compatibilityMods.isPresent() ? 'compat-' : ''}${name}") }
 
 repositories {
@@ -78,7 +80,15 @@ neoForge {
             gameDirectory = testDirectory('gametest')
             sourceSet = sourceSets.gameTest
             loadedMods = [mods.dropz_test]
-            systemProperty 'neoforge.enabledGameTestNamespaces', 'dropz_test'
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'dropz_test,dropz_weapon'
+        }
+        performanceServer {
+            type = 'gameTestServer'
+            gameDirectory = performanceDirectory
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.dropz_test]
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'dropz_perf,dropz_weapon'
+            systemProperty 'dropz.baseline', String.valueOf(baselinePackage.isPresent())
         }
         dedicatedSmokeServer {
             server()
@@ -102,6 +112,7 @@ neoForge {
             sourceSet = sourceSets.gameTest
             loadedMods = [mods.dropz_test]
             systemProperty 'dropz.clientSmoke', 'true'
+            systemProperty 'dropz.particleBenchmark', String.valueOf(providers.gradleProperty('particleBenchmark').isPresent())
             programArguments.addAll('--quickPlaySingleplayer', 'dropz-smoke')
         }
     }
@@ -115,9 +126,13 @@ tasks.named('processResources', ProcessResources) {
 }
 
 tasks.named('processGameTestResources', ProcessResources) {
-    inputs.property('mod_version', mod_version)
+    def testedVersion = baselinePackage.isPresent() ? '1.4.0-alpha' : mod_version
+    inputs.property('tested_mod_version', testedVersion)
+    for (namespace in ['dropz_perf', 'dropz_weapon']) {
+        from('src/gameTest/resources/data/dropz_test/structure') { into "data/${namespace}/structure" }
+    }
     filesMatching('META-INF/neoforge.mods.toml') {
-        expand mod_version: mod_version
+        expand mod_version: testedVersion
     }
 }
 
@@ -139,6 +154,14 @@ def installGameTestMod = tasks.register('installGameTestMod', Copy) {
 }
 tasks.named('runGameTestServer') {
     dependsOn installGameTestMod
+}
+
+def installPerformanceMod = tasks.register('installPerformanceMod', Copy) {
+    from(baselinePackage.isPresent() ? file(baselinePackage.get()) : tasks.named('jar'))
+    into new File(performanceDirectory, 'mods')
+}
+tasks.named('runPerformanceServer') {
+    dependsOn installPerformanceMod
 }
 
 def prepareClientSmokeWorld = tasks.register('prepareClientSmokeWorld', Copy) {
@@ -180,8 +203,8 @@ generate-structures=false
 spawn-protection=0
 view-distance=5
 simulation-distance=5
-level-name=dropz-smoke
-'''.stripIndent().trim() + System.lineSeparator()
+level-name=dropz-smoke-VERSION
+'''.stripIndent().trim().replace('VERSION', mod_version) + System.lineSeparator()
     }
 }
 

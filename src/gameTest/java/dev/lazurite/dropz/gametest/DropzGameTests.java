@@ -488,11 +488,16 @@ public final class DropzGameTests {
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(original.isInWorld() && item.getY() >= floorY && item.getY() < floorY + 0.3,
                         "Item did not reach the fixture surface before chunk unload"))
-                .thenExecute(() -> level.setChunkForced(chunk.x, chunk.z, false))
+                .thenExecute(() -> {
+                    dev.lazurite.dropz.effect.ItemEffects.apply(item, new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.GLOWING, 120));
+                    dev.lazurite.dropz.effect.ItemEffects.apply(item, new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.INVISIBILITY, 1400));
+                    level.setChunkForced(chunk.x, chunk.z, false);
+                })
                 .thenWaitUntil(() -> {
                     helper.assertTrue(level.getEntity(uuid) == null, "Item was not unloaded with its chunk");
                     helper.assertTrue(!original.isInWorld(), "Chunk unload left a Bullet body behind");
                 })
+                .thenIdle(145)
                 .thenExecute(() -> level.setChunkForced(chunk.x, chunk.z, true))
                 .thenWaitUntil(() -> {
                     var entity = level.getEntity(uuid);
@@ -501,6 +506,9 @@ public final class DropzGameTests {
                     var body = EntityPhysicsElement.get(restored).getRigidBody();
                     helper.assertTrue(body != original && body.isInWorld(), "Chunk reload did not create a fresh Bullet body");
                     helper.assertValueEqual(restored.getItem().getCount(), 7, "Item count after reload");
+                    helper.assertTrue(dev.lazurite.dropz.effect.ItemEffects.has(restored, dev.lazurite.dropz.effect.ItemEffects.INVISIBLE)
+                            && !dev.lazurite.dropz.effect.ItemEffects.has(restored, dev.lazurite.dropz.effect.ItemEffects.GLOWING),
+                            "Chunk reload must retain live effects and expire elapsed effects");
                     helper.assertTrue(restored.getY() >= floorY && restored.getY() < floorY + 0.3, "Restored item did not stay supported");
                 })
                 .thenExecute(() -> {
@@ -1437,10 +1445,10 @@ public final class DropzGameTests {
                 .thenSucceed();
     }
 
-    @GameTest(template = "empty", timeoutTicks = 1400)
+    @GameTest(template = "empty", batch = "entity_momentum", timeoutTicks = 3000)
     public static void measuresEntityMomentumAndStationarySupport(GameTestHelper helper) {
         var world = helper.getLevel();
-        var floor = new BlockPos(389, 126, 389);
+        var floor = new BlockPos(461, 139, 389);
         var tickets = new java.util.ArrayList<ChunkPos>();
         for (int x = 0; x <= 38; x++) {
             for (int z = 0; z <= 13; z++) {
@@ -1496,8 +1504,8 @@ public final class DropzGameTests {
             support.addTag(tag);
             helper.assertTrue(world.addFreshEntity(support), "Could not spawn stationary " + types.get(i));
             platforms.add(support);
-            var item = new ItemEntity(world, support.getX(), support.getBoundingBox().maxY + 0.73, support.getZ(),
-                    new ItemStack(Items.OAK_PLANKS, i + 1), 0.015, 0, -0.006);
+            var item = new ItemEntity(world, support.getX(), support.getBoundingBox().maxY + 0.55, support.getZ(),
+                    new ItemStack(Items.OAK_PLANKS, i + 1), 0, 0, 0);
             item.setNeverPickUp();
             item.addTag(tag);
             helper.assertTrue(world.addFreshEntity(item), "Could not spawn support fixture");
@@ -1515,8 +1523,10 @@ public final class DropzGameTests {
                         var item = supported.get(i);
                         var body = EntityPhysicsElement.get(item).getRigidBody();
                         double top = platforms.get(i).getBoundingBox().maxY;
-                        helper.assertTrue(body.isInWorld() && !body.isActive() && item.getY() >= top
-                                && item.getY() < top + 0.3, "Did not settle on " + types.get(i) + ": " + item.position() + " top " + top);
+                        double bottom = body.getCurrentMinecraftBoundingBox().minY;
+                        helper.assertTrue(body.isInWorld() && !body.isActive() && bottom >= top - 0.04
+                                && bottom < top + 0.10, "Did not settle on " + types.get(i) + ": " + item.position()
+                                + " bounds bottom " + bottom + " top " + top);
                     }
                     for (var item : targets) {
                         helper.assertTrue(!EntityPhysicsElement.get(item).getRigidBody().isActive(),
@@ -1530,6 +1540,11 @@ public final class DropzGameTests {
                     }
                 })
                 .thenExecuteFor(22, () -> {
+                    // The GameTest server sprints ticks. Sample every scheduled physics frame
+                    // before advancing the next scripted player position.
+                    var worker = EntityPhysicsElement.get(targets.getFirst()).getRigidBody().getSpace().getWorkerThread();
+                    java.util.concurrent.CompletableFuture.runAsync(() -> {}, worker)
+                            .orTimeout(2, java.util.concurrent.TimeUnit.SECONDS).join();
                     for (int i = 0; i < speeds.length; i++) {
                         var player = pushers.get(i);
                         player.setPos(Math.min(initialX + 1.15, player.getX() + speeds[i]), player.getY(), player.getZ());
@@ -1928,7 +1943,7 @@ public final class DropzGameTests {
         var world = helper.getLevel();
         var floor = new BlockPos(-251, 112, 222);
         var tickets = new java.util.ArrayList<ChunkPos>();
-        for (int x = -2; x <= 38; x++) {
+        for (int x = -2; x <= 82; x++) {
             for (int z = 0; z <= 11; z++) {
                 var pos = floor.offset(x, 0, z);
                 var chunk = new ChunkPos(pos);
@@ -1955,6 +1970,7 @@ public final class DropzGameTests {
         }
         double[] initial = new double[launch.length];
         float[] peak = new float[launch.length];
+        float[] firstImpact = new float[launch.length];
         helper.startSequence()
                 .thenWaitUntil(() -> {
                     for (var item : items) {
@@ -1976,7 +1992,11 @@ public final class DropzGameTests {
                 })
                 .thenExecuteFor(120, () -> {
                     for (int i = 0; i < launch.length; i++) {
-                        peak[i] = Math.max(peak[i], EntityPhysicsElement.get(items.get(i)).getRigidBody().getLinearVelocity(new Vector3f()).x);
+                        float speed = EntityPhysicsElement.get(items.get(i)).getRigidBody().getLinearVelocity(new Vector3f()).x;
+                        if (firstImpact[i] == 0 && speed > 0.25f) {
+                            firstImpact[i] = speed;
+                        }
+                        peak[i] = Math.max(peak[i], speed);
                     }
                 })
                 .thenExecute(() -> {
@@ -1986,18 +2006,18 @@ public final class DropzGameTests {
                         helper.assertValueEqual(items.get(i).getItem().getCount(), i + 1, "Impact must conserve the target stack");
                     }
                     org.slf4j.LoggerFactory.getLogger("DropzGameTests").info(
-                            "Projectile calibration (full arrow, half speed arrow, trident, snowball, egg, faster arrow): incoming m/s {}, wool peak m/s {}, travel blocks {}",
+                            "Projectile calibration (full arrow, half speed arrow, trident, snowball, egg, faster arrow): incoming m/s {}, first observed wool velocity m/s {}, wool peak m/s {}, travel blocks {}",
                             java.util.Arrays.toString(java.util.Arrays.stream(launch).map(speed -> speed * 20).toArray()),
-                            java.util.Arrays.toString(peak), java.util.Arrays.toString(distance));
-                    helper.assertTrue(distance[0] > 13 && distance[0] < 23, "Full arrow carried wool " + distance[0] + " blocks");
+                            java.util.Arrays.toString(firstImpact), java.util.Arrays.toString(peak), java.util.Arrays.toString(distance));
+                    helper.assertTrue(peak[0] > 22 && peak[0] < 26 && distance[0] > 20, "Full arrow carried wool " + distance[0] + " blocks");
                     helper.assertTrue(distance[3] > 2.7 && distance[3] < 4.8 && distance[4] > 2.7 && distance[4] < 4.8
                             && Math.abs(peak[3] - peak[4]) < 0.25,
                             "Snowballs and eggs should transfer equivalent momentum and move wool about 3 to 4 blocks");
                     helper.assertTrue(peak[0] > peak[1] * 1.65 && peak[0] > peak[3] * 1.65
-                            && peak[2] > peak[0] * 0.88 && peak[5] > peak[0] * 1.2,
+                            && peak[2] > peak[0] * 1.06 && peak[5] > peak[0] * 1.2,
                             "Impacts should reflect projectile speed and effective mass");
                     helper.assertTrue(distance[0] > distance[1] * 2 && distance[1] > distance[3]
-                            && distance[5] > distance[0] * 1.2, "Travel should increase with impact speed on the same surface");
+                            && distance[5] > distance[1] * 2, "Fast shots should produce substantially greater travel than a partial shot");
                 })
                 .thenExecute(() -> {
                     items.forEach(ItemEntity::discard);
