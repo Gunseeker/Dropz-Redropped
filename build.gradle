@@ -92,7 +92,7 @@ neoForge {
             sourceSet = sourceSets.gameTest
             loadedMods = [mods.dropz_test]
             systemProperty 'dropz.dedicatedSmoke', 'true'
-            programArguments.addAll('--quickPlayMultiplayer', '127.0.0.1:25594')
+            programArguments.addAll('--username', 'DropzSmoke', '--quickPlayMultiplayer', '127.0.0.1:25594')
         }
         clientSmoke {
             client()
@@ -159,6 +159,7 @@ def installDedicatedSmokeMod = tasks.register('installDedicatedSmokeMod', Copy) 
         file('run/dedicated-smoke/server.properties').text = '''
 server-ip=127.0.0.1
 server-port=25594
+difficulty=peaceful
 online-mode=false
 enforce-secure-profile=false
 level-type=minecraft:flat

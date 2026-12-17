@@ -45,6 +45,7 @@ final class DropzDedicatedSmoke {
             return;
         }
         player = joined;
+        player.setHealth(player.getMaxHealth());
         var level = player.serverLevel();
         var floor = player.blockPosition().offset(0, -1, 2);
         level.setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
