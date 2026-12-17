@@ -116,7 +116,7 @@ public final class ProjectileInteractions {
     private static float effectiveMass(Projectile projectile) {
         return switch (projectile) {
             case ThrownTrident ignored -> 0.83f;
-            case AbstractArrow ignored -> 0.57f;
+            case AbstractArrow ignored -> 0.54f;
             case ThrownEgg ignored -> 0.18f;
             case Snowball ignored -> 0.12f;
             default -> 0.16f;

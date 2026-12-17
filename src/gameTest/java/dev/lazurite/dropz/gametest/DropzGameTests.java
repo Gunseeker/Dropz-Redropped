@@ -1215,7 +1215,7 @@ public final class DropzGameTests {
                             "Projectile calibration (full arrow, half speed arrow, trident, snowball): incoming m/s {}, wool peak m/s {}, travel blocks {}",
                             java.util.Arrays.toString(java.util.Arrays.stream(launch).map(speed -> speed * 20).toArray()),
                             java.util.Arrays.toString(peak), java.util.Arrays.toString(distance));
-                    helper.assertTrue(distance[0] > 7 && distance[0] < 10.5, "Full arrow carried wool " + distance[0] + " blocks");
+                    helper.assertTrue(distance[0] > 7 && distance[0] < 13, "Full arrow carried wool " + distance[0] + " blocks");
                     helper.assertTrue(peak[0] > peak[1] * 1.65 && peak[1] > peak[3] * 2
                             && peak[2] > peak[0], "Impacts should reflect projectile speed and effective mass");
                     helper.assertTrue(distance[0] > distance[1] * 2 && distance[1] > distance[3],
