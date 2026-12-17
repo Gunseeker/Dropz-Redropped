@@ -1193,6 +1193,113 @@ public final class DropzGameTests {
                 .thenSucceed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 1300)
+    public static void auditsCreativeDropThrottlingAndDropLifecycle(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var floor = new BlockPos(-187, 112, 181);
+        var chunk = new ChunkPos(floor);
+        boolean ticket = world.setChunkForced(chunk.x, chunk.z, true);
+        for (int x = -7; x <= 7; x++) {
+            for (int z = -7; z <= 7; z++) {
+                world.setBlockAndUpdate(floor.offset(x, 0, z), Blocks.STONE.defaultBlockState());
+            }
+        }
+        var dropping = new java.util.ArrayList<ItemEntity>();
+        var tag = "dropz_creative_audit";
+        world.getEntitiesOfClass(ItemEntity.class, new AABB(floor).inflate(10),
+                item -> item.getTags().contains(tag)).forEach(ItemEntity::discard);
+        var player = new net.neoforged.neoforge.common.util.FakePlayer(world,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzCreativeAudit"));
+        player.setPos(floor.getX() + 0.5, floor.getY() + 1, floor.getZ() + 0.5);
+        player.gameMode.changeGameModeForPlayer(net.minecraft.world.level.GameType.CREATIVE);
+        player.getInventory().selected = 0;
+        var handler = new net.minecraft.server.network.ServerGamePacketListenerImpl(world.getServer(),
+                new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND), player,
+                net.minecraft.server.network.CommonListenerCookie.createInitial(player.getGameProfile(), false));
+        Consumer<net.neoforged.neoforge.event.entity.item.ItemTossEvent> observer = event -> {
+            if (event.getPlayer() == player) {
+                var entity = event.getEntity();
+                entity.addTag(tag);
+                entity.setNeverPickUp();
+                dropping.add(entity);
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(observer);
+
+        // The Creative selection tab writes slot -1. Its inventory tab adds a
+        // positive slot write to the same negative-slot drop packet.
+        for (int i = 0; i < 20; i++) {
+            int damage = i;
+            var gear = new ItemStack(i % 2 == 0 ? Items.NETHERITE_SWORD : Items.TRIDENT);
+            gear.setDamageValue(damage);
+            handler.handleSetCreativeModeSlot(new net.minecraft.network.protocol.game.ServerboundSetCreativeModeSlotPacket(-1, gear));
+        }
+        helper.assertValueEqual(dropping.size(), 10, "Vanilla Creative negative-slot burst acceptance");
+        handler.handleSetCreativeModeSlot(new net.minecraft.network.protocol.game.ServerboundSetCreativeModeSlotPacket(36, new ItemStack(Items.CLAY_BALL, 21)));
+        handler.handleSetCreativeModeSlot(new net.minecraft.network.protocol.game.ServerboundSetCreativeModeSlotPacket(-1, new ItemStack(Items.CLAY_BALL)));
+        handler.handleSetCreativeModeSlot(new net.minecraft.network.protocol.game.ServerboundSetCreativeModeSlotPacket(36, new ItemStack(Items.CLAY_BALL, 20)));
+        helper.assertValueEqual(dropping.size(), 10, "Creative inventory uses the same drop throttle");
+        helper.assertValueEqual(player.getMainHandItem().getCount(), 20, "Creative slot edits are an independent vanilla operation");
+
+        var single = new net.minecraft.network.protocol.game.ServerboundPlayerActionPacket(
+                net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action.DROP_ITEM, BlockPos.ZERO, net.minecraft.core.Direction.DOWN);
+        var stack = new net.minecraft.network.protocol.game.ServerboundPlayerActionPacket(
+                net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action.DROP_ALL_ITEMS, BlockPos.ZERO, net.minecraft.core.Direction.DOWN);
+        for (int i = 0; i < 3; i++) {
+            handler.handlePlayerAction(single);
+        }
+        handler.handlePlayerAction(stack);
+        helper.assertValueEqual(dropping.size(), 14, "Creative hotbar singles and stack bypass the inventory packet throttle");
+        player.gameMode.changeGameModeForPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        player.getInventory().setItem(0, new ItemStack(Items.SNOWBALL, 16));
+        handler.handleSetCreativeModeSlot(new net.minecraft.network.protocol.game.ServerboundSetCreativeModeSlotPacket(-1, new ItemStack(Items.CLAY_BALL)));
+        helper.assertValueEqual(dropping.size(), 14, "Survival rejects a Creative inventory packet");
+        for (int i = 0; i < 12; i++) {
+            handler.handlePlayerAction(single);
+        }
+        handler.handlePlayerAction(stack);
+        NeoForge.EVENT_BUS.unregister(observer);
+        helper.assertValueEqual(dropping.size(), 27, "Survival hotbar drops were all accepted");
+        helper.assertTrue(player.getMainHandItem().isEmpty(), "Survival stack drop emptied the selected slot");
+
+        helper.startSequence().thenWaitUntil(() -> {
+            int physical = 0;
+            int total = 0;
+            for (var item : dropping) {
+                if (!item.isRemoved()) {
+                    if (EntityPhysicsElement.get(item).getRigidBody().isInWorld()) {
+                        physical++;
+                    }
+                    total += item.getItem().getCount();
+                } else {
+                    helper.assertTrue(item.getRemovalReason() == net.minecraft.world.entity.Entity.RemovalReason.DISCARDED,
+                            "Unexpected removal reason " + item.getRemovalReason());
+                }
+            }
+            helper.assertTrue(physical >= 10, "Unstackable equipment bodies must join");
+            helper.assertValueEqual(total, 46, "Accepted Creative and Survival stack counts are conserved");
+        }).thenIdle(110).thenExecute(() -> {
+            int equipment = 0;
+            for (var item : dropping.subList(0, 10)) {
+                helper.assertTrue(item.isAlive() && world.getEntity(item.getUUID()) == item
+                                && EntityPhysicsElement.get(item).getRigidBody().isInWorld(),
+                        "Accepted equipment disappeared: " + item.getRemovalReason());
+                equipment++;
+            }
+            dev.lazurite.dropz.Dropz.LOGGER.info(
+                    "DROPZ CREATIVE AUDIT: selection 20 requested / 10 accepted, saturated inventory 1 / 0, Creative hotbar 4 / 4, Survival hotbar 13 / 13, equipment {} / 10 retained",
+                    equipment);
+            dropping.forEach(ItemEntity::discard);
+            if (ticket) {
+                world.setChunkForced(chunk.x, chunk.z, false);
+            }
+        }).thenWaitUntil(() -> {
+            for (var item : dropping) {
+                helper.assertTrue(!EntityPhysicsElement.get(item).getRigidBody().isInWorld(), "Removal leaked a rigid body");
+            }
+        }).thenSucceed();
+    }
+
     private static String describeMotion(EntityRigidBody body) {
         return body.getPhysicsLocation(new Vector3f()) + " state=" + body.getActivationState()
                 + " timer=" + body.getDeactivationTime() + " velocity=" + body.getLinearVelocity(new Vector3f())
