@@ -1,10 +1,10 @@
-# Dropz: Redropped 1.4.0-alpha
+# Dropz: Redropped 1.5.0-alpha
 
 Dropz: Redropped continues Lazurite's Dropz for Minecraft 1.21.1 on NeoForge. Dropped stacks use Rayon rigid bodies and react to terrain and water.
 
 ## Install
 
-Use Java 21 and NeoForge 21.1.268 or a later 21.1.x build. Install the single `Dropz-Redropped-1.4.0-alpha+mc1.21.1.jar` in each client and server mods folder. It bundles Rayon 1.11.0 and its native Bullet dependencies through NeoForge Jar-in-Jar. Clients connecting to servers without Dropz use vanilla drop controls.
+Use Java 21 and NeoForge 21.1.268 or a later 21.1.x build. Install the single `Dropz-Redropped-1.5.0-alpha+mc1.21.1.jar` in each client and server mods folder. It bundles Rayon 1.12.0 and its native Bullet dependencies through NeoForge Jar-in-Jar. Clients connecting to servers without Dropz use vanilla drop controls.
 
 ## Controls and settings
 
@@ -27,24 +27,35 @@ Open **Dropz Settings** from the pause menu or the NeoForge Mods screen. The men
 | Host | Enable Entity Interactions | On |
 | Host | Enable Projectile Interactions | On |
 | Host | Special Item Physics | On |
+| Host | Item Status Effects | On |
 
 Pickup modes include Automatic (Vanilla), Sneak to Pick Up, Use to Pick Up, Sneak or Use to Pick Up, Sneak and Use to Pick Up, and Disabled. Sneak and Use requires both controls while aiming at a drop. Disabled prevents direct player pickup. Hoppers and mobs can still collect drops. The server checks reach, solid blocks, ownership, pickup delay, and inventory capacity. Existing preferences carry over.
 
-Dedicated hosts can edit `config/dropz.json` before startup. Gameplay fields are `normalDropStrength`, `enableSneakingThrows`, `enableChargedThrowing`, `chargeTickInterval`, `allowPersonalPickupModes`, `doItemCombination`, `doBuoyancy`, `enableEntityInteractions`, `enableProjectileInteractions`, and `specialItemPhysics`. The original combination and buoyancy keys are preserved. An old `yeetMultiplier` of zero migrates to disabled sneak throws. Positive legacy multipliers are retained in the file for reference, and the five fixed throw levels use the original default strength. Personal settings live in `config/dropz-client.json`.
+Dedicated hosts can edit `config/dropz.json` before startup. Gameplay fields are `normalDropStrength`, `enableSneakingThrows`, `enableChargedThrowing`, `chargeTickInterval`, `allowPersonalPickupModes`, `doItemCombination`, `doBuoyancy`, `enableEntityInteractions`, `enableProjectileInteractions`, `specialItemPhysics`, and `itemStatusEffects`. The original combination and buoyancy keys are preserved. An old `yeetMultiplier` of zero migrates to disabled sneak throws. Positive legacy multipliers are retained in the file for reference, and the five fixed throw levels use the original default strength. Personal settings live in `config/dropz-client.json`.
 
 ## Entity and projectile interactions
 
-Players, mobs, boats and minecarts impart momentum based on their measured speed and contact angle. Drops gain traction on moving tops and can slide off when the support turns, accelerates, or disappears. Entity colliders approximate the vanilla bounding box. Arrows, spectral arrows, tridents, snowballs, eggs and compatible thrown entities transfer momentum based on their speed and effective mass. Wind charges move items through their explosions. [Entity geometry design notes](docs/entity-collision-design.md)
+Players, mobs, boats and minecarts impart momentum based on their measured speed and contact angle. Drops gain traction on moving tops and can slide off when the support turns, accelerates, or disappears. Entity colliders approximate the vanilla bounding box. Arrows, spectral arrows, tridents, snowballs, eggs and compatible thrown entities transfer momentum based on their speed and effective mass. Full arrows and spectral arrows transfer about 50% more momentum than in 1.4.0-alpha. A representative thrown trident transfers more momentum than a full bow shot. Fired wind charges move items through their explosions. [Entity geometry design notes](docs/entity-collision-design.md)
 
 Placing a block over drops clears the overlap and gives the drops outward momentum. Moving pistons lift or push drops, and pistons moving slime blocks can launch them. Drops can carry downward momentum into deep water or lava before buoyancy brings them back to the surface. Fire-resistant drops rise gradually in lava. Upward bubble columns lift and can eject drops from the surface, while downward columns drag them toward the bottom. Their currents act during vertical entry, including when only part of a drop enters the column.
 
 ## Surface and item materials
 
-Normal and packed ice have equal terrain friction. Blue ice has lower friction. Placed slime cushions low-speed contacts and allows harder impacts to bounce. Moving slime blocks transfer piston momentum separately.
+Normal and packed ice have equal terrain friction. Blue ice has lower friction. Placed slime cushions low-speed contacts and allows harder impacts to bounce. Placed honey has high contact friction and absorbs bounce energy, including impacts from elastic drops. Moving slime blocks transfer piston momentum separately.
 
-With **Special Item Physics** enabled, dropped ice and packed ice have low friction, and dropped blue ice has even lower friction. Slime blocks and slimeballs have high and moderate impact restitution. Phantom membranes, elytra, and feathers have extra downward air resistance, with the strongest effect on feathers. The server applies changes to current and newly spawned drops. The setting leaves terrain and piston materials unchanged.
+With **Special Item Physics** enabled, dropped ice and packed ice have low friction, and dropped blue ice has even lower friction. Slime blocks and slimeballs have high and moderate impact restitution. Dropped honey has high contact and rolling friction and absorbs bounce energy. The server applies material changes to current and newly spawned drops. Placed terrain and piston materials are independent of this setting.
 
-Datapacks can extend the profiles through Dropz item tags. The tags are `dropz:slippery`, `dropz:extra_slippery`, `dropz:elastic`, `dropz:bouncy`, `dropz:slow_falling`, and `dropz:featherweight`.
+Paper, empty and filled maps, and banner patterns flutter as they fall. Name tags flutter less, feathers descend very slowly with gentle drift, and phantom membranes have subtle motion. Elytra bank and carry initial horizontal momentum farther. Dropped wind charges descend at roughly the rate of phantom membranes with minimal flutter. Aerodynamic forces act on airborne rigid bodies, with fluid physics taking over in liquid.
+
+Datapacks can add items to the existing `dropz:slippery`, `dropz:extra_slippery`, `dropz:elastic`, `dropz:bouncy`, `dropz:slow_falling`, and `dropz:featherweight` tags, or use `dropz:adhesive`, `dropz:paper_like`, `dropz:fluttering_tags`, `dropz:gliding`, and `dropz:light_membranes`.
+
+## Item status effects
+
+**Item Status Effects** independently enables Glowing, Invisibility, Slow Falling, Levitation, and Fire Resistance on dropped entities. Splash and lingering potions read their base and custom contents. Tipped arrows, spectral arrows, and shulker projectiles can apply supported effects on physical contact. Standard potion-bearing projectile implementations can use the same path. Other effects are ignored, and the projectile momentum setting is independent.
+
+Glowing uses vanilla outlines. Invisible drops stay physical and collectible, and can display an outline or particles when applicable. Slow Falling uses the stronger bounded resistance of the intrinsic profile and the temporary effect. Levitation raises items toward a capped speed, with Slow Falling still resisting downward motion. Temporary Fire Resistance grants fire and lava immunity while keeping the stack's own components intact.
+
+Finite effects expire against the world's game clock, including while their chunk is unloaded and the server runs. The clock pauses when the world is closed. Infinite command durations stay infinite. A stronger application replaces a weaker one, and equal strength refreshes the effect when its duration is at least as long. Stacks with matching active effects, amplifier and visibility settings can merge if their expiry times are within one second. The merged state uses the earlier expiry. Temporary effects leave with the entity on collection, and partial collection retains them on the remainder. Disabling the setting clears Dropz effects and invalidates saved ones, while preserving independent entity flags and intrinsic materials.
 
 ## Automation and block contacts
 
@@ -58,7 +69,7 @@ The server sends the settled position and rotation of a drop to compatible clien
 
 ## Build and test locally
 
-Build the NeoForge branch of the [Rayon repository](https://github.com/Gunseeker/Rayon) first. Dropz resolves `rayon-1.11.0+1.21.1.jar` from `../Rayon/build/libs`. Use `-PrayonArtifacts=/path/to/build/libs` to select a different checkout. Run the wrapper with a Java 21 JDK.
+Build the NeoForge branch of the [Rayon repository](https://github.com/Gunseeker/Rayon) first. Dropz resolves `rayon-1.12.0+1.21.1.jar` from `../Rayon/build/libs`. Use `-PrayonArtifacts=/path/to/build/libs` to select a different checkout. Run the wrapper with a Java 21 JDK.
 
 ```sh
 ./gradlew clean build
@@ -67,7 +78,7 @@ Build the NeoForge branch of the [Rayon repository](https://github.com/Gunseeker
 ./gradlew runClientSmoke
 ```
 
-The installable JAR is `build/libs/Dropz-Redropped-1.4.0-alpha+mc1.21.1.jar`. The GameTest server covers item lifecycle, water and lava, high-speed terrain contact, placement, charging, pickup, entity interactions, projectiles, and the terrain and dropped-item materials. The graphical smoke tests use the packaged JAR, including normal vertical and sticky horizontal piston rendering with the client capped at 30 FPS. The Creative control run uses the same Minecraft and NeoForge versions without Dropz or Rayon.
+The installable JAR is `build/libs/Dropz-Redropped-1.5.0-alpha+mc1.21.1.jar`. The GameTest server covers item lifecycle, water and lava, high-speed terrain contact, placement, charging, pickup, entity interactions, projectiles, and the terrain and dropped-item materials. The graphical smoke tests use the packaged JAR, including normal vertical and sticky horizontal piston rendering with the client capped at 30 FPS. The Creative control run uses the same Minecraft and NeoForge versions without Dropz or Rayon. Use `runPerformanceServer` for controlled 100, 500, and 1,000-item runs. Supply `-PbaselinePackage=build/libs/Dropz-Redropped-1.4.0-alpha+mc1.21.1.jar` to run the comparison against a retained 1.4.0-alpha package in a separate test directory. The server reports active and sleeping counts, server and physics-worker allocation, tick timings, and effect cleanup. Pass `-PparticleBenchmark` to `runClientSmoke` for a graphical frame and particle comparison on the same pile before and during visible effects.
 
 For optional integration tests, pass `-PcompatibilityMods=/path/to/test-mod-jars` to the wrapper. This copies the supplied JARs into separate test run directories. The fixtures exercise replacement fire with Burnt 1.10.5.4, belt insertion, partial collection, ejection, and fan movement with Create 6.0.10, and vacuum collection with Ender IO 8.2.14-beta. Include their dependencies in the directory.
 
