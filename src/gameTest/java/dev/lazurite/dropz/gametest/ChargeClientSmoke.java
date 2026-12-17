@@ -71,7 +71,8 @@ final class ChargeClientSmoke {
             var pitches = List.copyOf(observedPitches);
             if (player.getMainHandItem().getCount() != 5 || pitches.size() != 5
                     || !renderedLevels.contains(1) || !renderedLevels.contains(ThrowStrength.LEVELS)) {
-                throw new IllegalStateException("Charge HUD or audio did not track its levels: " + renderedLevels + ", " + pitches);
+                throw new IllegalStateException("Charge HUD or audio did not track its levels: " + renderedLevels + ", " + pitches
+                        + ", held stack: " + player.getMainHandItem());
             }
             for (int index = 1; index < pitches.size(); index++) {
                 if (pitches.get(index) <= pitches.get(index - 1)) {

@@ -10,6 +10,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -46,13 +47,19 @@ final class DropzDedicatedSmoke {
             return;
         }
         player = joined;
+        player.setGameMode(GameType.SURVIVAL);
+        player.getInventory().clearContent();
+        player.getInventory().selected = 0;
         player.setHealth(player.getMaxHealth());
         var level = player.serverLevel();
+        level.getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(6),
+                drop -> drop.getTags().contains("dropz_loopback_pickup")).forEach(ItemEntity::discard);
         var floor = player.blockPosition().offset(0, -1, 2);
         level.setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
         surfaceY = floor.getY() + 1;
         item = new ItemEntity(level, floor.getX() + 0.5, floor.getY() + 3, floor.getZ() + 0.5,
                 new ItemStack(Items.OAK_SLAB), 0, 0, 0);
+        item.addTag("dropz_loopback_pickup");
         item.setNeverPickUp();
         if (!level.addFreshEntity(item)) {
             throw new IllegalStateException("Could not add the dedicated Dropz item fixture");
@@ -91,8 +98,11 @@ final class DropzDedicatedSmoke {
             passed = true;
             Dropz.LOGGER.info("DROPZ DEDICATED SMOKE PASS: model-derived collision, maximum charged throw, and validated use-key pickup");
         }
-        if (passed && event.getServer().getPlayerList().getPlayerCount() == 0) {
+        if (player != null && event.getServer().getPlayerList().getPlayerCount() == 0) {
             pistons.remove(player.serverLevel());
+            if (!passed) {
+                throw new IllegalStateException("The loopback client disconnected before completing the dedicated fixture");
+            }
             event.getServer().halt(false);
         } else if (System.nanoTime() - started > TimeUnit.SECONDS.toNanos(150)) {
             throw new IllegalStateException("Dropz dedicated smoke did not finish. Settled=" + settled + ", charged=" + maximumThrow + ", pickup=" + passed);

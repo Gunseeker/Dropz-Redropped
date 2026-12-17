@@ -179,21 +179,26 @@ public final class MaterialGameTests {
         }).thenSucceed();
     }
 
-    @GameTest(template = "empty", timeoutTicks = 1300)
+    @GameTest(template = "empty", batch = "special_item_load", timeoutTicks = 1300)
     public static void multipleSpecialItemsSettleAndKeepTheirBodies(GameTestHelper helper) {
-        var origin = new BlockPos(695, 140, -544);
+        var origin = new BlockPos(731, 150, -581);
         var area = new Fixture(helper, origin, "material_load");
         var types = List.of(Items.SLIME_BLOCK, Items.SLIME_BALL, Items.BLUE_ICE, Items.FEATHER);
         var drops = new ArrayList<ItemEntity>();
-        for (int x = -4; x <= 25; x++) {
-            for (int z = -4; z <= 13; z++) {
-                area.floor(origin.offset(x, 0, z), Blocks.STONE);
+        for (int x = 0; x <= 32; x++) {
+            for (int z = 0; z <= 16; z++) {
+                var floor = origin.offset(x, 0, z);
+                area.floor(floor, Blocks.STONE);
+                if (x % 4 == 0 || z % 4 == 0) {
+                    area.floor(floor.above(), Blocks.STONE);
+                    area.floor(floor.above(2), Blocks.STONE);
+                }
             }
         }
         area.cleanOldDrops();
         for (int x = 0; x < 8; x++) {
             for (int z = 0; z < 4; z++) {
-                var item = area.drop(origin.offset(x * 3, 0, z * 3), types.get(z), 3.6);
+                var item = area.drop(origin.offset(x * 4 + 2, 0, z * 4 + 2), types.get(z), 3.6);
                 item.setNeverPickUp();
                 drops.add(item);
             }
