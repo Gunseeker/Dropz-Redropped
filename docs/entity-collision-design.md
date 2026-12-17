@@ -2,7 +2,7 @@
 
 ## Current alpha
 
-Dropz uses the world-space Minecraft bounding box of each nearby living entity, boat, or minecart. Rayon takes a game-thread snapshot, reuses a kinematic Bullet box for each nearby entity, and interpolates its motion over the physics substeps. Side contacts transfer momentum from the measured bounds change over each Minecraft tick. Stationary top contacts use friction, and slow-moving tops carry items with a swept path. Minecraft continues to own entity movement. Queries are shared by nearby drops in the same spatial cell. Sleeping drops participate in the lookup so a moving proxy can wake them.
+Dropz uses the world-space Minecraft bounding box of each nearby living entity, boat, or minecart. Rayon takes a game-thread snapshot, reuses a kinematic Bullet box for each nearby entity, and interpolates its motion over the physics substeps. Side contacts transfer momentum from the measured bounds change over each Minecraft tick. Stationary top contacts use friction. Moving tops transfer tangential momentum through bounded traction based on the measured contact velocity. Minecraft continues to own entity movement. Queries are shared by nearby drops in the same spatial cell. Sleeping drops participate in the lookup so a moving proxy can wake them.
 
 The proxy is a single box. It can support an item above a sheep's back but it cannot distinguish its lowered head or its legs. The same approximation covers boats of different models and minecarts carrying different cargo. A large change in position recreates the proxy at the destination, which avoids sweeping it along a teleport path.
 
