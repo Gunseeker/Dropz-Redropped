@@ -195,19 +195,19 @@ public final class ItemEffects {
     }
 
     public static void load(ItemEntity item, CompoundTag tag) {
-        if (!Config.gameplay().itemStatusEffects() || !tag.contains(SAVE_KEY, Tag.TAG_COMPOUND)) {
-            return;
+        var access = (ItemEffectAccess) item;
+        boolean previouslyAffected = access.dropz$getEffectState() != null;
+        access.dropz$setEffectState(null);
+        if (Config.gameplay().itemStatusEffects() && tag.contains(SAVE_KEY, Tag.TAG_COMPOUND)) {
+            var saved = tag.getCompound(SAVE_KEY);
+            int epoch = saved.getInt("Epoch");
+            var ends = saved.getLongArray("Until");
+            var options = saved.getIntArray("Options");
+            if (epoch == Config.itemEffectEpoch() && ends.length == TYPES.length && options.length == TYPES.length) {
+                access.dropz$setEffectState(new State(epoch, ends, options));
+            }
         }
-        var saved = tag.getCompound(SAVE_KEY);
-        int epoch = saved.getInt("Epoch");
-        if (epoch != Config.itemEffectEpoch()) {
-            return;
-        }
-        var ends = saved.getLongArray("Until");
-        var options = saved.getIntArray("Options");
-        if (ends.length == TYPES.length && options.length == TYPES.length) {
-            var state = new State(epoch, ends, options);
-            ((ItemEffectAccess) item).dropz$setEffectState(state);
+        if (previouslyAffected || access.dropz$getEffectState() != null) {
             refresh(item);
         }
     }

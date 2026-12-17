@@ -102,20 +102,7 @@ public final class ItemEffectDelivery {
             }
             apply(item, effects);
             victims.put(item, cloud.tickCount + delay);
-            radius += cloud.getRadiusOnUse();
-            if (radius < 0.5f) {
-                cloud.discard();
-                return;
-            }
-            cloud.setRadius(radius);
-            if (cloud.getDurationOnUse() != 0) {
-                int duration = cloud.getDuration() + cloud.getDurationOnUse();
-                cloud.setDuration(duration);
-                if (duration <= 0) {
-                    cloud.discard();
-                    return;
-                }
-            }
+            // Living entities still own vanilla's radius and duration cost of using a cloud.
         }
     }
 }
