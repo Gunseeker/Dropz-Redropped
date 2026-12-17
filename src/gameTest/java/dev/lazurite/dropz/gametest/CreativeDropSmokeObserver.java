@@ -34,6 +34,10 @@ final class CreativeDropSmokeObserver {
     }
 
     private void toss(ItemTossEvent event) {
+        // The integrated process also receives local preview tosses, which never join the server world.
+        if (!(event.getPlayer() instanceof ServerPlayer)) {
+            return;
+        }
         var item = event.getEntity();
         var name = item.getItem().get(DataComponents.CUSTOM_NAME);
         if (name == null || !name.getString().startsWith(NAME)) {
