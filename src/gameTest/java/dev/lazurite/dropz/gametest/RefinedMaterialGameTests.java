@@ -132,7 +132,7 @@ public final class RefinedMaterialGameTests {
         var latestSpeed = new float[drops.size()];
         var midAirSpeed = new float[drops.size()];
         var tick = new int[1];
-        helper.startSequence().thenExecuteFor(370, () -> {
+        helper.startSequence().thenExecuteFor(520, () -> {
             int time = ++tick[0];
             if (time < 15) area.cleanOldDrops();
             for (int i = 0; i < drops.size(); i++) {

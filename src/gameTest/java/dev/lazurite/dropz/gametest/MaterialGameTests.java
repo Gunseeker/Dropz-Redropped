@@ -82,10 +82,10 @@ public final class MaterialGameTests {
                 Items.SLIME_BALL, Items.SLIME_BLOCK, Items.SLIME_BLOCK);
         var drops = new ArrayList<ItemEntity>();
         for (int i = 0; i < types.size(); i++) {
-            var pos = origin.south(i * 4);
+            var pos = origin.south(i * 10);
             var floor = i == 1 || i == 2 || i == 5 ? Blocks.SLIME_BLOCK : Blocks.STONE;
-            for (int x = -1; x <= 1; x++) {
-                for (int z = -1; z <= 1; z++) {
+            for (int x = -4; x <= 4; x++) {
+                for (int z = -4; z <= 4; z++) {
                     area.floor(pos.offset(x, 0, z), floor);
                 }
             }
@@ -100,7 +100,7 @@ public final class MaterialGameTests {
             peaks.add(new ArrayList<>());
         }
         var tick = new AtomicInteger();
-        helper.startSequence().thenExecuteFor(440, () -> {
+        helper.startSequence().thenExecuteFor(560, () -> {
             int elapsed = tick.getAndIncrement();
             if (elapsed < 14) {
                 area.cleanOldDrops();

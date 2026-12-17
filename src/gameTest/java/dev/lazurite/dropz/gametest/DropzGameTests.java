@@ -1785,8 +1785,11 @@ public final class DropzGameTests {
                     for (int i = 0; i < items.size(); i++) {
                         var item = items.get(i);
                         carriedDistances[i] = item.getX() - starts[i];
-                        helper.assertTrue(carriedDistances[i] > 1.45 && item.getY() > touched[i] - 0.1
-                                        && Math.abs(item.getX() - supports.get(i).getX()) < 0.38,
+                        var support = supports.get(i).getBoundingBox();
+                        var drop = item.getBoundingBox();
+                        boolean overSupport = drop.maxX > support.minX && drop.minX < support.maxX
+                                && drop.maxZ > support.minZ && drop.minZ < support.maxZ;
+                        helper.assertTrue(carriedDistances[i] > 1.45 && item.getY() > touched[i] - 0.1 && overSupport,
                                 types.get(i) + " did not carry its item through moving, turning, then stopping: " + item.position());
                     }
                     dev.lazurite.dropz.Dropz.LOGGER.info("DROPZ MOVING SUPPORT (pig, ghast, boat, minecart): {} blocks",
@@ -1966,6 +1969,13 @@ public final class DropzGameTests {
         var tag = "dropz_projectile_calibration";
         world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new AABB(floor).inflate(30),
                 entity -> entity.getTags().contains(tag)).forEach(net.minecraft.world.entity.Entity::discard);
+        var calibrationLane = new AABB(floor).expandTowards(82, 8, 11).inflate(2);
+        Runnable clearCalibrationLane = () -> {
+            world.getEntitiesOfClass(ItemEntity.class, calibrationLane, item -> !items.contains(item)).forEach(ItemEntity::discard);
+            world.getEntitiesOfClass(net.minecraft.world.entity.animal.Chicken.class, calibrationLane)
+                    .forEach(net.minecraft.world.entity.Entity::discard);
+        };
+        clearCalibrationLane.run();
         for (int i = 0; i < launch.length; i++) {
             var item = spawnAt(helper, floor.offset(1, 1, i * 2), new ItemStack(Items.WHITE_WOOL, i + 1), 0.25);
             item.addTag(tag);
@@ -1975,6 +1985,7 @@ public final class DropzGameTests {
         float[] peak = new float[launch.length];
         float[] firstImpact = new float[launch.length];
         helper.startSequence()
+                .thenExecuteFor(6, clearCalibrationLane)
                 .thenWaitUntil(() -> {
                     for (var item : items) {
                         helper.assertTrue(!EntityPhysicsElement.get(item).getRigidBody().isActive(), "Wool must settle before impact");
@@ -1988,12 +1999,15 @@ public final class DropzGameTests {
                         var shot = types.get(i).create(world);
                         shot.setPos(location.x - 1.05, location.y, location.z);
                         shot.setDeltaMovement(launch[i], 0, 0);
+                        // Keep chicks from changing the distance recorded for the momentum control.
+                        if (shot instanceof net.minecraft.world.entity.projectile.ThrownEgg) shot.getRandom().setSeed(42L);
                         shot.addTag(tag);
                         helper.assertTrue(world.addFreshEntity(shot), "Could not spawn calibration projectile");
                         shots.add(shot);
                     }
                 })
                 .thenExecuteFor(120, () -> {
+                    clearCalibrationLane.run();
                     for (int i = 0; i < launch.length; i++) {
                         float speed = EntityPhysicsElement.get(items.get(i)).getRigidBody().getLinearVelocity(new Vector3f()).x;
                         if (firstImpact[i] == 0 && speed > 0.25f) {

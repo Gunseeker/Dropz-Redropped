@@ -41,7 +41,7 @@ public final class InteractiveImpacts {
     }
 
     private static boolean woodenButton(BlockState state) {
-        return state.is(BlockTags.WOODEN_BUTTONS) && state.getBlock() instanceof ButtonBlock;
+        return state.getBlock() instanceof ButtonBlock && state.is(BlockTags.WOODEN_BUTTONS);
     }
 
     private static boolean eligible(BlockState state) {

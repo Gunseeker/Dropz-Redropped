@@ -53,8 +53,8 @@ final class ConfigScreenClientSmoke {
             phase++;
         } else if (phase == 3) {
             var buoyancy = toggle("buoyancy");
-            if (!toggle("entity_interactions").active || !toggle("projectile_interactions").active) {
-                throw new IllegalStateException("Local hosts must be able to edit both interaction settings");
+            if (!toggle("entity_interactions").active) {
+                throw new IllegalStateException("Local hosts must be able to edit entity interactions");
             }
             buoyancy.onPress();
             button("reset").onPress();
@@ -68,15 +68,30 @@ final class ConfigScreenClientSmoke {
             if (original.enableEntityInteractions()) {
                 toggle("entity_interactions").onPress();
             }
-            if (original.enableProjectileInteractions()) {
-                toggle("projectile_interactions").onPress();
+            button("impacts").onPress();
+            for (var key : java.util.List.of("projectile_interactions", "projectile_interception", "redstone_interactions")) {
+                if (!toggle(key).active) {
+                    throw new IllegalStateException("Local host cannot edit " + key);
+                }
+                toggle(key).onPress();
             }
+            button("reset").onPress();
+            for (var key : java.util.List.of("projectile_interactions", "projectile_interception", "redstone_interactions")) {
+                if (!Boolean.TRUE.equals(toggle(key).getValue())) {
+                    throw new IllegalStateException("Impacts reset did not restore " + key);
+                }
+            }
+            if (original.enableProjectileInteractions()) toggle("projectile_interactions").onPress();
+            if (original.projectileInterception()) toggle("projectile_interception").onPress();
+            if (original.redstoneInteractions()) toggle("redstone_interactions").onPress();
             screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
                     .filter(candidate -> candidate.getMessage().equals(CommonComponents.GUI_DONE)).findFirst().orElseThrow().onPress();
             var loaded = Config.Gameplay.read(Config.readDocument(Config.getPath()));
             if (client.screen != null || loaded.doBuoyancy() == original.doBuoyancy() || !Config.gameplay().equals(loaded)
                     || loaded.enableEntityInteractions() == original.enableEntityInteractions()
-                    || loaded.enableProjectileInteractions() == original.enableProjectileInteractions()) {
+                    || loaded.enableProjectileInteractions() == original.enableProjectileInteractions()
+                    || loaded.projectileInterception() == original.projectileInterception()
+                    || loaded.redstoneInteractions() == original.redstoneInteractions()) {
                 throw new IllegalStateException("Saving the settings did not update the active and persisted gameplay values");
             }
             phase++;

@@ -28,7 +28,6 @@ public final class DropPerformanceGameTests {
     @GameTest(template = "empty", batch = "z_performance", timeoutTicks = 4200)
     public static void measuresActiveSleepingAndAffectedPiles(GameTestHelper helper) {
         java.util.logging.Logger.getLogger("com.jme3").setLevel(java.util.logging.Level.WARNING);
-        boolean baseline = Boolean.getBoolean("dropz.baseline");
         var sequence = helper.startSequence();
         var origin = new BlockPos(1180, 147, -643);
         var config = Config.gameplay();
@@ -40,33 +39,39 @@ public final class DropPerformanceGameTests {
                     .thenExecute(scenario::begin).thenExecuteFor(70, scenario::sample)
                     .thenExecute(() -> scenario.finish("rested")).thenExecute(scenario::remove).thenIdle(12);
         }
+        var pile = new Probe(helper, origin, 500, "dense");
+        sequence.thenExecute(pile::spawn).thenExecute(pile::begin).thenExecuteFor(85, pile::sample)
+                .thenExecute(() -> {
+                    pile.finish("dense_merge");
+                    int surviving = pile.items.stream().filter(ItemEntity::isAlive).mapToInt(item -> item.getItem().getCount()).sum();
+                    helper.assertValueEqual(surviving, pile.count, "Dense pile merges must conserve all items");
+                    pile.remove();
+                }).thenIdle(12);
         var aerodynamics = new Probe(helper, origin, 500, "aero");
         sequence.thenExecute(aerodynamics::spawn).thenIdle(8)
                 .thenExecute(aerodynamics::begin).thenExecuteFor(85, aerodynamics::sample)
                 .thenExecute(() -> aerodynamics.finish("aero")).thenExecute(aerodynamics::remove).thenIdle(12);
-        if (!baseline) {
-            var mixed = new Probe(helper, origin, 500, "mixed");
-            sequence.thenExecute(mixed::spawn).thenIdle(8).thenExecute(mixed::begin)
-                    .thenExecuteFor(70, () -> {
-                        mixed.applyEffects(25);
-                        mixed.sample();
-                    }).thenExecute(() -> mixed.finish("effects_5pct"))
-                    .thenExecute(mixed::begin).thenExecuteFor(70, () -> {
-                        mixed.applyEffects(500);
-                        mixed.sample();
-                    }).thenExecute(() -> mixed.finish("effects_all"))
-                    .thenIdle(170).thenExecute(mixed::checkReleasedEffects)
-                    .thenExecute(mixed::remove).thenIdle(12);
-            var disabled = new Probe(helper, origin, 500, "ordinary");
-            sequence.thenExecute(() -> {
-                Config.save(new Config.Gameplay(config.normalDropStrength(), config.enableSneakingThrows(), config.enableChargedThrowing(),
-                        config.chargeTickInterval(), config.doItemCombination(), config.doBuoyancy(), config.allowPersonalPickupModes(),
-                        config.enableEntityInteractions(), config.enableProjectileInteractions(), false, false));
-                disabled.spawn();
-            }).thenIdle(8).thenExecute(disabled::begin).thenExecuteFor(70, disabled::sample)
-                    .thenExecute(() -> disabled.finish("both_disabled")).thenExecute(disabled::remove)
-                    .thenExecute(() -> Config.save(config));
-        }
+        var mixed = new Probe(helper, origin, 500, "mixed");
+        sequence.thenExecute(mixed::spawn).thenIdle(8).thenExecute(mixed::begin)
+                .thenExecuteFor(70, () -> {
+                    mixed.applyEffects(25);
+                    mixed.sample();
+                }).thenExecute(() -> mixed.finish("effects_5pct"))
+                .thenExecute(mixed::begin).thenExecuteFor(70, () -> {
+                    mixed.applyEffects(500);
+                    mixed.sample();
+                }).thenExecute(() -> mixed.finish("effects_all"))
+                .thenIdle(170).thenExecute(mixed::checkReleasedEffects)
+                .thenExecute(mixed::remove).thenIdle(12);
+        var disabled = new Probe(helper, origin, 500, "ordinary");
+        sequence.thenExecute(() -> {
+            Config.save(new Config.Gameplay(config.normalDropStrength(), config.enableSneakingThrows(), config.enableChargedThrowing(),
+                    config.chargeTickInterval(), config.doItemCombination(), config.doBuoyancy(), config.allowPersonalPickupModes(),
+                    config.enableEntityInteractions(), config.enableProjectileInteractions(), false, false));
+            disabled.spawn();
+        }).thenIdle(8).thenExecute(disabled::begin).thenExecuteFor(70, disabled::sample)
+                .thenExecute(() -> disabled.finish("both_disabled")).thenExecute(disabled::remove)
+                .thenExecute(() -> Config.save(config));
         sequence.thenSucceed();
     }
 
@@ -108,9 +113,13 @@ public final class DropPerformanceGameTests {
             area.cleanOldDrops();
             var light = List.of(Items.PAPER, Items.ELYTRA, Items.FEATHER, Items.PHANTOM_MEMBRANE);
             for (int i = 0; i < count; i++) {
-                var type = mode.equals("ordinary") ? Items.WHITE_WOOL : light.get(i % light.size());
-                var item = area.drop(origin.offset(i % width * 2, 0, i / width * 2), type, mode.equals("ordinary") ? 12 : 24);
-                item.setNeverPickUp();
+                boolean dense = mode.equals("dense");
+                var type = mode.equals("ordinary") || dense ? Items.WHITE_WOOL : light.get(i % light.size());
+                int column = dense ? i / 10 : i;
+                var pos = origin.offset(column % width * 2, 0, column / width * 2);
+                double height = dense ? 1.55 + i % 10 * 0.035 : mode.equals("ordinary") ? 12 : 24;
+                var item = area.drop(pos, type, height);
+                if (!dense) item.setNeverPickUp();
                 items.add(item);
             }
         }
