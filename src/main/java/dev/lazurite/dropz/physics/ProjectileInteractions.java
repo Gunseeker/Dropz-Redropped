@@ -9,6 +9,9 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.ThrowableProjectile;
+import net.minecraft.world.entity.projectile.ThrownEgg;
+import net.minecraft.world.entity.projectile.ThrownTrident;
+import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
@@ -49,7 +52,10 @@ public final class ProjectileInteractions {
         var projectile = (Projectile) entity;
         var velocity = projectile.getDeltaMovement();
         if (velocity.lengthSqr() < 0.0001) {
-            FLIGHTS.remove(projectile);
+            var stopped = FLIGHTS.get(projectile);
+            if (stopped != null) {
+                stopped.start = null;
+            }
             return;
         }
         var flight = FLIGHTS.computeIfAbsent(projectile, ignored -> new Flight());
@@ -73,7 +79,7 @@ public final class ProjectileInteractions {
             return;
         }
         var flight = FLIGHTS.get(projectile);
-        if (flight == null || !Config.gameplay().enableProjectileInteractions()) {
+        if (flight == null || flight.start == null || !Config.gameplay().enableProjectileInteractions()) {
             return;
         }
         if (projectile.isRemoved()) {
@@ -84,7 +90,6 @@ public final class ProjectileInteractions {
         var end = flight.impact == null ? projectile.position() : flight.impact;
         var travel = end.subtract(flight.start);
         if (travel.lengthSqr() < 0.0001 || travel.dot(flight.velocity) <= 0) {
-            flight.previousHits.clear();
             return;
         }
 
@@ -102,20 +107,41 @@ public final class ProjectileInteractions {
             }
             hitIds.add(item.getId());
             if (!flight.previousHits.contains(item.getId())) {
-                transferMomentum(item, hit.surface(), travel, flight.velocity.length() * 20);
+                transferMomentum(item, hit.surface(), flight.velocity.scale(20), effectiveMass(projectile));
             }
         }
         flight.previousHits = hitIds;
     }
 
-    private static void transferMomentum(ItemEntity item, Vec3 impact, Vec3 direction, double speed) {
+    private static float effectiveMass(Projectile projectile) {
+        return switch (projectile) {
+            case ThrownTrident ignored -> 0.83f;
+            case AbstractArrow ignored -> 0.57f;
+            case ThrownEgg ignored -> 0.18f;
+            case Snowball ignored -> 0.12f;
+            default -> 0.16f;
+        };
+    }
+
+    private static void transferMomentum(ItemEntity item, Vec3 impact, Vec3 velocity, float projectileMass) {
         var body = EntityPhysicsElement.get(item).getRigidBody();
         if (body == null || body.isStatic()) {
             return;
         }
-        var impulse = Convert.toBullet(direction.normalize().scale(Math.min(10, speed * 0.28)));
+        var direction = Convert.toBullet(velocity.normalize());
+        float shotSpeed = (float) velocity.length();
         var contact = Convert.toBullet(impact);
         body.getSpace().updateEntityBody(body, simulated -> {
+            float mass = simulated.getMass();
+            float closingSpeed = shotSpeed - simulated.getLinearVelocity(new Vector3f()).dot(direction);
+            if (closingSpeed <= 0) {
+                return;
+            }
+            // Effective projectile masses are tuned for game-scale momentum. Reduced
+            // mass gives light and heavy drops different responses to the same shot.
+            float reducedMass = projectileMass * mass / (projectileMass + mass);
+            float impulseMagnitude = Math.min(Math.min(40, 15 * mass), 1.06f * reducedMass * closingSpeed);
+            var impulse = direction.mult(impulseMagnitude);
             var offset = contact.subtract(simulated.getPhysicsLocation(new Vector3f()));
             if (offset.lengthSquared() > 0.0036f) {
                 offset.multLocal(0.06f / offset.length());

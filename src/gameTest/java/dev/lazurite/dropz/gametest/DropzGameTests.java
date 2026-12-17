@@ -1150,6 +1150,85 @@ public final class DropzGameTests {
                 .thenSucceed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 1400)
+    public static void measuresRepresentativeProjectileMomentum(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var floor = new BlockPos(-251, 112, 222);
+        var tickets = new java.util.ArrayList<ChunkPos>();
+        for (int x = -2; x <= 18; x++) {
+            for (int z = 0; z <= 7; z++) {
+                var pos = floor.offset(x, 0, z);
+                var chunk = new ChunkPos(pos);
+                if (world.setChunkForced(chunk.x, chunk.z, true)) {
+                    tickets.add(chunk);
+                }
+                world.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+                world.setBlockAndUpdate(pos.above(), Blocks.AIR.defaultBlockState());
+            }
+        }
+        var types = java.util.List.of(net.minecraft.world.entity.EntityType.ARROW, net.minecraft.world.entity.EntityType.ARROW,
+                net.minecraft.world.entity.EntityType.TRIDENT, net.minecraft.world.entity.EntityType.SNOWBALL);
+        double[] launch = {3, 1.5, 2.5, 1.5};
+        var items = new java.util.ArrayList<ItemEntity>();
+        var shots = new java.util.ArrayList<net.minecraft.world.entity.projectile.Projectile>();
+        var tag = "dropz_projectile_calibration";
+        world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new AABB(floor).inflate(30),
+                entity -> entity.getTags().contains(tag)).forEach(net.minecraft.world.entity.Entity::discard);
+        for (int i = 0; i < launch.length; i++) {
+            var item = spawnAt(helper, floor.offset(1, 1, i * 2), new ItemStack(Items.WHITE_WOOL, i + 1), 0.25);
+            item.addTag(tag);
+            items.add(item);
+        }
+        double[] initial = new double[launch.length];
+        float[] peak = new float[launch.length];
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    for (var item : items) {
+                        helper.assertTrue(!EntityPhysicsElement.get(item).getRigidBody().isActive(), "Wool must settle before impact");
+                    }
+                })
+                .thenExecute(() -> {
+                    for (int i = 0; i < launch.length; i++) {
+                        var item = items.get(i);
+                        var location = EntityPhysicsElement.get(item).getRigidBody().getPhysicsLocation(new Vector3f());
+                        initial[i] = item.getX();
+                        var shot = types.get(i).create(world);
+                        shot.setPos(location.x - 1.05, location.y, location.z);
+                        shot.setDeltaMovement(launch[i], 0, 0);
+                        shot.addTag(tag);
+                        helper.assertTrue(world.addFreshEntity(shot), "Could not spawn calibration projectile");
+                        shots.add(shot);
+                    }
+                })
+                .thenExecuteFor(120, () -> {
+                    for (int i = 0; i < launch.length; i++) {
+                        peak[i] = Math.max(peak[i], EntityPhysicsElement.get(items.get(i)).getRigidBody().getLinearVelocity(new Vector3f()).x);
+                    }
+                })
+                .thenExecute(() -> {
+                    var distance = new double[launch.length];
+                    for (int i = 0; i < launch.length; i++) {
+                        distance[i] = items.get(i).getX() - initial[i];
+                        helper.assertValueEqual(items.get(i).getItem().getCount(), i + 1, "Impact must conserve the target stack");
+                    }
+                    org.slf4j.LoggerFactory.getLogger("DropzGameTests").info(
+                            "Projectile calibration (full arrow, half speed arrow, trident, snowball): incoming m/s {}, wool peak m/s {}, travel blocks {}",
+                            java.util.Arrays.toString(java.util.Arrays.stream(launch).map(speed -> speed * 20).toArray()),
+                            java.util.Arrays.toString(peak), java.util.Arrays.toString(distance));
+                    helper.assertTrue(distance[0] > 7 && distance[0] < 10.5, "Full arrow carried wool " + distance[0] + " blocks");
+                    helper.assertTrue(peak[0] > peak[1] * 1.65 && peak[1] > peak[3] * 2
+                            && peak[2] > peak[0], "Impacts should reflect projectile speed and effective mass");
+                    helper.assertTrue(distance[0] > distance[1] * 2 && distance[1] > distance[3],
+                            "Weaker shots should travel less on the same surface");
+                })
+                .thenExecute(() -> {
+                    items.forEach(ItemEntity::discard);
+                    shots.forEach(net.minecraft.world.entity.Entity::discard);
+                    tickets.forEach(chunk -> world.setChunkForced(chunk.x, chunk.z, false));
+                })
+                .thenSucceed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 1200)
     public static void windChargesKeepOnlyTheirExplosionInteraction(GameTestHelper helper) {
         var world = helper.getLevel();
