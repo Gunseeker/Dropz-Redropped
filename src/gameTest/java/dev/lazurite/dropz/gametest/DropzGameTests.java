@@ -1023,13 +1023,127 @@ public final class DropzGameTests {
                     for (var probe : first) {
                         helper.assertTrue(probe[1] < 0.001f, "Measure the first substep, before static immersion begins");
                     }
-                    helper.assertTrue(first[0][0] < -23.8f && first[1][0] > first[0][0] + 5,
+                    helper.assertTrue(first[0][0] < -23.8f && first[1][0] > first[0][0] + 1.5 && first[1][0] < -15,
                             "The first lava contact should brake the vertical entry without advancing the ordinary water response");
                     helper.assertTrue(first[3][0] > first[2][0] + 0.015f && first[4][0] < first[2][0] - 0.008f,
                             "The two column directions should affect the first contact in opposite directions");
                     helper.assertTrue(Math.abs(first[1][2] - first[0][2]) < 0.002f && Math.abs(first[1][3] - first[0][3]) < 0.002f,
                             "The swept entry should leave the initially dry sideways speed and spin alone");
                     items.forEach(ItemEntity::discard);
+                    tickets.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, false));
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 900)
+    public static void measuresDeepPoolEntryAndResurfacing(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var origin = new BlockPos(-351, 104, -269);
+        var tickets = new java.util.ArrayList<ChunkPos>();
+        var items = new java.util.ArrayList<ItemEntity>();
+        var stacks = java.util.List.of(Items.NETHERITE_BLOCK, Items.NETHERITE_BLOCK, Items.DIAMOND,
+                Items.NETHERITE_BLOCK, Items.NETHERITE_BLOCK, Items.NETHERITE_SWORD);
+        int[] heights = {2, 8, 2, 2, 8, 2};
+        var tag = "dropz_deep_fluid_entry";
+        for (int i = 0; i < heights.length; i++) {
+            var center = origin.east(i * 4);
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    var pos = center.offset(x, 0, z);
+                    var chunk = new ChunkPos(pos);
+                    if (level.setChunkForced(chunk.x, chunk.z, true)) {
+                        tickets.add(chunk);
+                    }
+                    level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+                    for (int y = 1; y <= 6; y++) {
+                        var liquid = i < 3 ? Blocks.WATER : Blocks.LAVA;
+                        level.setBlockAndUpdate(pos.above(y), (x == 0 && z == 0 ? liquid : Blocks.GLASS).defaultBlockState());
+                    }
+                    level.setBlockAndUpdate(pos.above(7), Blocks.AIR.defaultBlockState());
+                }
+            }
+            var item = new ItemEntity(level, center.getX() + 0.5, center.getY() + 6 + 8.0 / 9 + heights[i], center.getZ() + 0.5,
+                    new ItemStack(stacks.get(i)), 0, 0, 0);
+            item.setNeverPickUp();
+            item.addTag(tag);
+            helper.assertTrue(level.addFreshEntity(item), "Could not spawn pool entry probe");
+            items.add(item);
+        }
+        var bodies = items.stream().map(item -> EntityPhysicsElement.get(item).getRigidBody()).toList();
+        double surface = origin.getY() + 6 + 8d / 9;
+        var samples = new AtomicReference<double[][]>();
+        helper.startSequence()
+                .thenExecuteFor(15, () -> level.getEntitiesOfClass(ItemEntity.class, new AABB(origin).inflate(24),
+                                item -> item.getTags().contains(tag) && !items.contains(item))
+                        .forEach(ItemEntity::discard))
+                .thenWaitUntil(() -> helper.assertTrue(bodies.stream().allMatch(EntityRigidBody::isInWorld), "Pool entry probes must join"))
+                .thenExecute(() -> {
+                    var first = bodies.getFirst();
+                    var space = first.getSpace();
+                    space.updateEntityBody(first, ignored -> {
+                        for (int i = 0; i < bodies.size(); i++) {
+                            var body = bodies.get(i);
+                            body.setPhysicsLocation(new Vector3f(origin.getX() + i * 4 + 0.5f, (float) surface + heights[i], origin.getZ() + 0.5f));
+                            body.setPhysicsRotation(new Quaternion());
+                            body.setLinearVelocity(new Vector3f(0, i % 3 == 2 ? -16 : 0, 0));
+                            body.setAngularVelocity(Vector3f.ZERO);
+                            body.activate();
+                        }
+                        space.addTickListener(new com.jme3.bullet.PhysicsTickListener() {
+                            private final double[][] metrics = new double[bodies.size()][3];
+                            private final double[] entryTime = new double[bodies.size()];
+                            private final Vector3f point = new Vector3f();
+                            private double seconds;
+
+                            @Override
+                            public void prePhysicsTick(com.jme3.bullet.PhysicsSpace physics, float dt) {
+                                for (int i = 0; i < bodies.size(); i++) {
+                                    var body = bodies.get(i);
+                                    if (metrics[i][0] == 0 && body.getPhysicsLocation(point).y < surface + 0.13) {
+                                        metrics[i][0] = -body.getLinearVelocity(point).y;
+                                        entryTime[i] = seconds;
+                                    }
+                                }
+                            }
+
+                            @Override
+                            public void physicsTick(com.jme3.bullet.PhysicsSpace physics, float dt) {
+                                if (samples.get() != null) {
+                                    return;
+                                }
+                                seconds += dt;
+                                for (int i = 0; i < bodies.size(); i++) {
+                                    double depth = surface - bodies.get(i).getPhysicsLocation(point).y;
+                                    if (metrics[i][2] == 0) {
+                                        metrics[i][1] = Math.max(metrics[i][1], depth);
+                                        if (metrics[i][1] > 0.15 && depth < 0.09) {
+                                            metrics[i][2] = seconds - entryTime[i];
+                                        }
+                                    }
+                                }
+                                if (seconds >= 9 || java.util.Arrays.stream(metrics).allMatch(values -> values[2] > 0)) {
+                                    samples.set(metrics);
+                                    space.getWorkerThread().execute(() -> space.removeTickListener(this));
+                                }
+                            }
+                        });
+                    });
+                })
+                .thenWaitUntil(() -> helper.assertTrue(samples.get() != null, "Deep pool measurements did not complete"))
+                .thenExecute(() -> {
+                    var measured = samples.get();
+                    dev.lazurite.dropz.Dropz.LOGGER.info("DROPZ DEEP FLUID ENTRY (water then lava, short drop, high drop, downward throw; "
+                                    + "entry m/s, depth blocks, return seconds): {}", java.util.Arrays.deepToString(measured));
+                    helper.assertTrue(measured[1][1] > 1.35 && measured[1][1] < 2.35
+                                    && measured[4][1] > 0.85 && measured[4][1] < 1.8,
+                            "The high drop should visibly penetrate both liquids");
+                    helper.assertTrue(measured[0][1] < measured[1][1] && measured[3][1] < measured[4][1]
+                                    && measured[1][1] > measured[4][1] && measured[4][2] > 1.0,
+                            "Entry speed and the higher viscosity of lava should affect depth and recovery");
+                    for (int i = 0; i < items.size(); i++) {
+                        helper.assertTrue(items.get(i).isAlive() && measured[i][2] > 0, "A probe failed to resurface");
+                        items.get(i).discard();
+                    }
                     tickets.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, false));
                 })
                 .thenSucceed();
