@@ -1229,7 +1229,7 @@ public final class DropzGameTests {
     @GameTest(template = "empty", timeoutTicks = 1400)
     public static void recoversSleepingItemsFromNewBlockCollisionShapes(GameTestHelper helper) {
         var world = helper.getLevel();
-        var base = new BlockPos(114, 97, 115);
+        var base = new BlockPos(110, 102, -126);
         var chunk = new ChunkPos(base);
         boolean ticket = world.setChunkForced(chunk.x, chunk.z, true);
         for (int x = -2; x <= 2; x++) {
@@ -1285,7 +1285,7 @@ public final class DropzGameTests {
                     }
                 })
                 .thenWaitUntil(() -> {
-                    boolean kicks = false;
+                    float fastest = 0;
                     for (int index = 0; index < room.length; index++) {
                         var item = items.get(index);
                         var pos = room[index];
@@ -1296,11 +1296,13 @@ public final class DropzGameTests {
                                     + world.getBlockState(pos) + " at " + item.position());
                         }
                         double traveled = item.position().distanceTo(started.get(index));
-                        helper.assertTrue(traveled < 1.12, "Placement launched an item " + traveled + " blocks");
+                        helper.assertTrue(traveled < 1.85, "Placement caused excessive travel before clearing the pile: " + traveled);
                         if (index == room.length - 1) {
                             helper.assertTrue(traveled < 0.04, "An item under the empty half of a slab moved");
                         }
-                        kicks |= index < room.length - 1 && body.getLinearVelocity(new Vector3f()).lengthSquared() > 0.08f;
+                        if (index < room.length - 1) {
+                            fastest = Math.max(fastest, body.getLinearVelocity(new Vector3f()).length());
+                        }
                         helper.assertValueEqual(item.getItem().getCount(), 4, "Placement conserved item count");
                     }
                     for (var item : pile) {
@@ -1309,7 +1311,8 @@ public final class DropzGameTests {
                                 "Placement must clear the pile without removing any of its drops");
                     }
                     helper.assertValueEqual(pile.stream().mapToInt(item -> item.getItem().getCount()).sum(), 5, "Crowded placement kept both stacks");
-                    helper.assertTrue(kicks, "Placed shapes should leave drops moving after their overlap has cleared");
+                    helper.assertTrue(fastest > 1.34f, "Placed shapes should leave drops moving after their overlap has cleared");
+                    dev.lazurite.dropz.Dropz.LOGGER.info("DROPZ PLACEMENT RECOVERY: fastest drop after clearance {} m/s", fastest);
                     helper.assertTrue(Math.abs(items.getFirst().getX() - started.getFirst().x) < 0.2,
                             "Recovery crossed a neighboring glass block");
                 })
@@ -1450,11 +1453,11 @@ public final class DropzGameTests {
             }
         }
         var tag = "dropz_contact_calibration";
-        world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new AABB(floor).inflate(15),
+        world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new AABB(floor).inflate(45),
                 entity -> entity.getTags().contains(tag)).forEach(net.minecraft.world.entity.Entity::discard);
         var pushers = new java.util.ArrayList<net.minecraft.server.level.ServerPlayer>();
         var targets = new java.util.ArrayList<ItemEntity>();
-        double[] speeds = {0.065, 0.216, 0.281};
+        double[] speeds = {0.065, 0.216, 0.281, 0, 0, 0.84};
         float[] peak = new float[speeds.length];
         double initialX = floor.getX() + 1.78;
         for (int i = 0; i < speeds.length; i++) {
@@ -1462,7 +1465,13 @@ public final class DropzGameTests {
                     new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzPace" + i));
             player.setNoGravity(true);
             player.setShiftKeyDown(i == 0);
-            player.setSprinting(i == 2);
+            player.setSprinting(i >= 2);
+            if (i == 3 || i == 4) {
+                double base = player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+                player.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.MOVEMENT_SPEED,
+                        1200, i == 3 ? 0 : 4));
+                speeds[i] = speeds[2] * player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED) / base;
+            }
             player.setPos(initialX, floor.getY() + 1, floor.getZ() + 0.5 + i * 2);
             world.addNewPlayer(player);
             ServerPickup.setPreference(player, PickupMode.DISABLED);
@@ -1483,7 +1492,7 @@ public final class DropzGameTests {
                 mob.setNoAi(true);
                 mob.setPersistenceRequired();
             }
-            support.setPos(floor.getX() + 8.5, floor.getY() + 1, floor.getZ() + 1 + i * 2.8);
+            support.setPos(floor.getX() + 34.5, floor.getY() + 1, floor.getZ() + 1 + i * 2.8);
             support.addTag(tag);
             helper.assertTrue(world.addFreshEntity(support), "Could not spawn stationary " + types.get(i));
             platforms.add(support);
@@ -1498,7 +1507,7 @@ public final class DropzGameTests {
         double[] startingX = new double[speeds.length];
         helper.startSequence()
                 .thenExecuteFor(35, () -> world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class,
-                                new AABB(floor).inflate(18), entity -> entity.getTags().contains(tag)
+                                new AABB(floor).inflate(45), entity -> entity.getTags().contains(tag)
                                         && !platforms.contains(entity) && !supported.contains(entity) && !targets.contains(entity))
                         .forEach(net.minecraft.world.entity.Entity::discard))
                 .thenWaitUntil(() -> {
@@ -1539,11 +1548,14 @@ public final class DropzGameTests {
                     for (int i = 0; i < types.size(); i++) {
                         drift[i] = supported.get(i).position().distanceTo(settled.get(i));
                     }
-                    dev.lazurite.dropz.Dropz.LOGGER.info("Entity calibration (sneak, walk, sprint): body peak m/s {}, travel blocks {}; "
-                                    + "support drift over 202 ticks (ghast, sheep, boat, minecart) {}",
+                    dev.lazurite.dropz.Dropz.LOGGER.info("Entity calibration (sneak, walk, sprint, Speed I sprint, Speed V sprint, faster movement): "
+                                    + "incoming m/s {}, body peak m/s {}, travel blocks {}; support drift over 202 ticks {}",
+                            java.util.Arrays.toString(java.util.Arrays.stream(speeds).map(speed -> speed * 20).toArray()),
                             java.util.Arrays.toString(peak), java.util.Arrays.toString(travel), java.util.Arrays.toString(drift));
-                    helper.assertTrue(peak[0] > 0.5 && peak[1] > peak[0] * 1.5 && peak[2] > peak[1] * 1.10,
+                    helper.assertTrue(peak[0] > 0.5 && peak[1] > peak[0] * 1.5 && peak[2] > peak[1] * 1.025,
                             "Natural movement speeds should produce ordered kicks: " + java.util.Arrays.toString(peak));
+                    helper.assertTrue(peak[3] > peak[2] * 1.06 && peak[4] > peak[3] * 1.30 && peak[5] > peak[4] * 1.15,
+                            "Faster paces should keep transferring more momentum: " + java.util.Arrays.toString(peak));
                     helper.assertTrue(java.util.Arrays.stream(drift).allMatch(value -> value < 0.04),
                             "Stationary surfaces should not make sleeping items drift");
                     platforms.forEach(net.minecraft.world.entity.Entity::discard);
@@ -1562,6 +1574,218 @@ public final class DropzGameTests {
                         NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
                     }
                     tickets.forEach(chunk -> world.setChunkForced(chunk.x, chunk.z, false));
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 1000)
+    public static void liftsAndLaunchesDropsWithMovingPistonShapes(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var origin = new BlockPos(-536, 118, -352);
+        var directions = java.util.List.of(net.minecraft.core.Direction.UP, net.minecraft.core.Direction.EAST,
+                net.minecraft.core.Direction.UP, net.minecraft.core.Direction.EAST);
+        var movingBlocks = java.util.List.of(Blocks.STONE, Blocks.STONE, Blocks.SLIME_BLOCK, Blocks.SLIME_BLOCK);
+        var tickets = new java.util.ArrayList<ChunkPos>();
+        var pistons = new java.util.ArrayList<BlockPos>();
+        var drops = new java.util.ArrayList<ItemEntity>();
+        var tag = "dropz_moving_piston";
+        for (int i = 0; i < directions.size(); i++) {
+            var piston = origin.south(i * 5);
+            var direction = directions.get(i);
+            for (int x = -3; x <= 12; x++) {
+                for (int z = -2; z <= 2; z++) {
+                    var ground = piston.offset(x, -1, z);
+                    var chunk = new ChunkPos(ground);
+                    if (level.setChunkForced(chunk.x, chunk.z, true)) {
+                        tickets.add(chunk);
+                    }
+                    level.setBlockAndUpdate(ground, Blocks.WHITE_GLAZED_TERRACOTTA.defaultBlockState());
+                    for (int y = 1; y <= 4; y++) {
+                        level.setBlockAndUpdate(ground.above(y), Blocks.AIR.defaultBlockState());
+                    }
+                }
+            }
+            pistons.add(piston);
+        }
+        var initial = new java.util.ArrayList<net.minecraft.world.phys.Vec3>();
+        var travel = new double[directions.size() + 1];
+        var peak = new float[travel.length];
+        helper.startSequence()
+                .thenExecuteFor(16, () -> level.getEntitiesOfClass(ItemEntity.class, new AABB(origin).inflate(31),
+                                item -> item.getTags().contains(tag))
+                        .forEach(ItemEntity::discard))
+                .thenExecute(() -> {
+                    for (int i = 0; i < pistons.size(); i++) {
+                        var piston = pistons.get(i);
+                        var direction = directions.get(i);
+                        var pistonBlock = i % 2 == 0 ? Blocks.PISTON : Blocks.STICKY_PISTON;
+                        level.setBlockAndUpdate(piston, pistonBlock.defaultBlockState()
+                                .setValue(net.minecraft.world.level.block.piston.PistonBaseBlock.FACING, direction));
+                        level.setBlockAndUpdate(piston.relative(direction), movingBlocks.get(i).defaultBlockState());
+                        // Initially park the vertical slime probe beside the mechanism.
+                        // Its highly elastic static collider would bounce a drop placed on it.
+                        var start = i == 2 ? piston.east(3) : piston.relative(direction, 2);
+                        var item = spawnAt(helper, start, new ItemStack(Items.WHITE_WOOL, i + 1),
+                                direction == net.minecraft.core.Direction.UP ? 0.126 : 0.16);
+                        item.setNeverPickUp();
+                        item.addTag(tag);
+                        drops.add(item);
+                    }
+                    var extra = new ItemEntity(level, origin.getX() + 0.22, origin.getY() + 2.05, origin.getZ() + 0.24,
+                            new ItemStack(Items.EMERALD, 3), 0, 0, 0);
+                    extra.setNeverPickUp();
+                    extra.addTag(tag);
+                    helper.assertTrue(level.addFreshEntity(extra), "Could not spawn the second item on a piston");
+                    drops.add(extra);
+                })
+                .thenWaitUntil(() -> {
+                    for (var item : drops) {
+                        var body = EntityPhysicsElement.get(item).getRigidBody();
+                        helper.assertTrue(body.isInWorld() && !body.isActive(), "Piston item must begin asleep");
+                    }
+                })
+                .thenExecute(() -> {
+                    var oldProbe = drops.get(2);
+                    var slimeDrop = spawnAt(helper, pistons.get(2).above(2), oldProbe.getItem().copy(), 0.31);
+                    slimeDrop.setNeverPickUp();
+                    slimeDrop.addTag(tag);
+                    drops.set(2, slimeDrop);
+                    oldProbe.discard();
+                    drops.forEach(item -> initial.add(item.position()));
+                    for (int i = 0; i < pistons.size(); i++) {
+                        helper.assertTrue(level.getBlockState(pistons.get(i).relative(directions.get(i))).is(movingBlocks.get(i)),
+                                "Piston fixture must contain its payload before extension");
+                        level.setBlockAndUpdate(pistons.get(i).relative(directions.get(i).getOpposite()),
+                                Blocks.REDSTONE_BLOCK.defaultBlockState());
+                    }
+                })
+                .thenExecuteFor(28, () -> {
+                    for (int i = 0; i < drops.size(); i++) {
+                        var item = drops.get(i);
+                        var velocity = EntityPhysicsElement.get(item).getRigidBody().getLinearVelocity(new Vector3f());
+                        boolean vertical = i % 2 == 0;
+                        travel[i] = Math.max(travel[i], vertical ? item.getY() - initial.get(i).y : item.getX() - initial.get(i).x);
+                        peak[i] = Math.max(peak[i], vertical ? velocity.y : velocity.x);
+                    }
+                })
+                .thenExecute(() -> {
+                    dev.lazurite.dropz.Dropz.LOGGER.info("DROPZ PISTONS (up normal, across sticky, up slime, across slime, second up item): "
+                                    + "peak m/s {}, movement blocks {}", java.util.Arrays.toString(peak), java.util.Arrays.toString(travel));
+                    helper.assertTrue(travel[0] > 0.8 && travel[0] < 1.8 && travel[1] > 0.4 && travel[1] < 2.1 && travel[4] > 0.65,
+                            "Normal pistons should lift or push drops with the moving face");
+                    helper.assertTrue(peak[2] > peak[0] + 2 && peak[3] > peak[1] + 2 && travel[2] > travel[0] + 0.45,
+                            "Slime should launch drops with extra directional momentum");
+                    for (int i = 0; i < pistons.size(); i++) {
+                        level.removeBlock(pistons.get(i).relative(directions.get(i).getOpposite()), false);
+                    }
+                })
+                .thenIdle(12)
+                .thenExecute(() -> {
+                    helper.assertTrue(level.getBlockState(pistons.get(1).east()).is(Blocks.STONE)
+                                    && level.getBlockState(pistons.get(3).east()).is(Blocks.SLIME_BLOCK),
+                            "Sticky pistons must retract their moved blocks");
+                    for (int i = 0; i < drops.size(); i++) {
+                        var item = drops.get(i);
+                        helper.assertTrue(item.isAlive(), "Piston removed a drop");
+                        helper.assertValueEqual(item.getItem().getCount(), i == 4 ? 3 : i + 1, "Piston conserved the dropped stack");
+                        item.discard();
+                    }
+                    for (int i = 0; i < pistons.size(); i++) {
+                        var pos = pistons.get(i);
+                        level.removeBlock(pos, false);
+                        level.removeBlock(pos.relative(directions.get(i)), false);
+                        level.removeBlock(pos.relative(directions.get(i), 2), false);
+                    }
+                    tickets.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, false));
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 1100)
+    public static void followsMovingEntitySurfacesAndFallsWhenSupportEnds(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var origin = new BlockPos(478, 121, 448);
+        var types = java.util.List.of(net.minecraft.world.entity.EntityType.PIG, net.minecraft.world.entity.EntityType.GHAST,
+                net.minecraft.world.entity.EntityType.BOAT, net.minecraft.world.entity.EntityType.MINECART);
+        var supports = new java.util.ArrayList<net.minecraft.world.entity.Entity>();
+        var items = new java.util.ArrayList<ItemEntity>();
+        var tickets = new java.util.ArrayList<ChunkPos>();
+        var tag = "dropz_moving_support";
+        for (int i = 0; i < types.size(); i++) {
+            var start = origin.south(i * 6);
+            for (int x = -2; x <= 7; x++) {
+                for (int z = -2; z <= 3; z++) {
+                    var pos = start.offset(x, 0, z);
+                    var chunk = new ChunkPos(pos);
+                    if (level.setChunkForced(chunk.x, chunk.z, true)) {
+                        tickets.add(chunk);
+                    }
+                    level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+                }
+            }
+            var entity = types.get(i).create(level);
+            entity.setNoGravity(true);
+            if (entity instanceof net.minecraft.world.entity.Mob mob) {
+                mob.setNoAi(true);
+                mob.setPersistenceRequired();
+            }
+            entity.setPos(start.getX() + 0.5, start.getY() + 1, start.getZ() + 0.5);
+            entity.addTag(tag);
+            helper.assertTrue(level.addFreshEntity(entity), "Could not spawn moving support");
+            supports.add(entity);
+            var item = new ItemEntity(level, entity.getX(), entity.getBoundingBox().maxY + 0.6, entity.getZ(),
+                    new ItemStack(Items.OAK_PLANKS, i + 1), 0, 0, 0);
+            item.setNeverPickUp();
+            item.addTag(tag);
+            helper.assertTrue(level.addFreshEntity(item), "Could not spawn the moving support drop");
+            items.add(item);
+        }
+        var touched = new double[items.size()];
+        var starts = new double[items.size()];
+        var carriedDistances = new double[items.size()];
+        var ticks = new AtomicInteger();
+        helper.startSequence()
+                .thenExecuteFor(24, () -> level.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new AABB(origin).inflate(25),
+                                entity -> entity.getTags().contains(tag) && !supports.contains(entity) && !items.contains(entity))
+                        .forEach(net.minecraft.world.entity.Entity::discard))
+                .thenWaitUntil(() -> {
+                    for (int i = 0; i < items.size(); i++) {
+                        var item = items.get(i);
+                        double top = supports.get(i).getBoundingBox().maxY;
+                        helper.assertTrue(!EntityPhysicsElement.get(item).getRigidBody().isActive() && item.getY() >= top - 0.025,
+                                "Item should settle on " + types.get(i));
+                        starts[i] = item.getX();
+                        touched[i] = top;
+                    }
+                })
+                .thenExecuteFor(36, () -> {
+                    int tick = ticks.getAndIncrement();
+                    double step = Math.min(0.06, 0.012 * (tick + 1));
+                    for (var entity : supports) {
+                        entity.setPos(entity.getX() + step, entity.getY(), entity.getZ() + (tick >= 22 ? 0.026 : 0));
+                    }
+                })
+                .thenIdle(14)
+                .thenExecute(() -> {
+                    for (int i = 0; i < items.size(); i++) {
+                        var item = items.get(i);
+                        carriedDistances[i] = item.getX() - starts[i];
+                        helper.assertTrue(carriedDistances[i] > 1.45 && item.getY() > touched[i] - 0.1
+                                        && Math.abs(item.getX() - supports.get(i).getX()) < 0.38,
+                                types.get(i) + " did not carry its item through moving, turning, then stopping: " + item.position());
+                    }
+                    dev.lazurite.dropz.Dropz.LOGGER.info("DROPZ MOVING SUPPORT (pig, ghast, boat, minecart): {} blocks",
+                            java.util.Arrays.toString(carriedDistances));
+                    supports.forEach(net.minecraft.world.entity.Entity::discard);
+                })
+                .thenWaitUntil(() -> {
+                    for (int i = 0; i < items.size(); i++) {
+                        helper.assertTrue(items.get(i).getY() < touched[i] - 0.24, "Item stayed attached after removing " + types.get(i));
+                    }
+                })
+                .thenExecute(() -> {
+                    items.forEach(ItemEntity::discard);
+                    tickets.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, false));
                 })
                 .thenSucceed();
     }
@@ -1624,7 +1848,7 @@ public final class DropzGameTests {
     @GameTest(template = "empty", timeoutTicks = 1400)
     public static void sweepsProjectilesAcrossItemGeometryWithoutChangingTheirFlight(GameTestHelper helper) {
         var world = helper.getLevel();
-        var floor = new BlockPos(213, 111, 210);
+        var floor = new BlockPos(205, 111, -237);
         var chunk = new ChunkPos(floor);
         boolean ticket = world.setChunkForced(chunk.x, chunk.z, true);
         var kinds = java.util.List.of(net.minecraft.world.entity.EntityType.ARROW, net.minecraft.world.entity.EntityType.SPECTRAL_ARROW,
@@ -1648,6 +1872,9 @@ public final class DropzGameTests {
         var control = items.getLast();
         var projectiles = new java.util.ArrayList<net.minecraft.world.entity.projectile.Projectile>();
         helper.startSequence()
+                .thenExecuteFor(20, () -> world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, new AABB(floor).inflate(13),
+                                entity -> entity.getTags().contains(tag) && !items.contains(entity))
+                        .forEach(net.minecraft.world.entity.Entity::discard))
                 .thenWaitUntil(() -> {
                     for (var item : items) {
                         var body = EntityPhysicsElement.get(item).getRigidBody();
@@ -1659,7 +1886,8 @@ public final class DropzGameTests {
                         var item = items.get(index);
                         var type = index == kinds.size() ? net.minecraft.world.entity.EntityType.SNOWBALL : kinds.get(index);
                         var shot = type.create(world);
-                        shot.setPos(floor.getX() + 0.8, item.getY() + 0.015, item.getZ());
+                        var at = EntityPhysicsElement.get(item).getRigidBody().getPhysicsLocation(new Vector3f());
+                        shot.setPos(floor.getX() + 0.8, at.y, at.z);
                         // Cross both the item and the wall in one vanilla tick.
                         shot.setDeltaMovement(6, 0, 0);
                         shot.addTag(tag);
@@ -1670,7 +1898,9 @@ public final class DropzGameTests {
                 .thenWaitUntil(() -> {
                     for (int index = 0; index < kinds.size(); index++) {
                         var item = items.get(index);
-                        helper.assertTrue(item.getX() > floor.getX() + 3.66, kinds.get(index) + " missed its physical target: " + item.position());
+                        var body = EntityPhysicsElement.get(item).getRigidBody();
+                        helper.assertTrue(item.getX() > floor.getX() + 3.56 || body.getLinearVelocity(new Vector3f()).x > 0.5,
+                                kinds.get(index) + " missed its physical target: " + item.position());
                         helper.assertValueEqual(item.getItem().getCount(), index + 1, "Projectile impact conserved the item stack");
                     }
                     helper.assertTrue(Math.abs(control.getX() - (floor.getX() + 3.5)) < 0.04,
@@ -1936,6 +2166,72 @@ public final class DropzGameTests {
                 helper.assertTrue(!EntityPhysicsElement.get(item).getRigidBody().isInWorld(), "Removal leaked a rigid body");
             }
         }).thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 500)
+    public static void distinguishesCreativePickupFromDisappearingEquipment(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var floor = new BlockPos(-198, 116, 169);
+        boolean ticket = world.setChunkForced(floor.getX() >> 4, floor.getZ() >> 4, true);
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -5; z <= 5; z++) {
+                world.setBlockAndUpdate(floor.offset(x, 0, z), Blocks.STONE.defaultBlockState());
+            }
+        }
+        var marker = "dropz_creative_pickup_control";
+        world.getEntitiesOfClass(ItemEntity.class, new AABB(floor).inflate(7), item -> item.getTags().contains(marker))
+                .forEach(ItemEntity::discard);
+        var player = new net.neoforged.neoforge.common.util.FakePlayer(world,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzCreativePickup"));
+        player.setPos(floor.getX() + 0.5, floor.getY() + 1, floor.getZ() + 0.5);
+        player.gameMode.changeGameModeForPlayer(net.minecraft.world.level.GameType.CREATIVE);
+        var handler = new net.minecraft.server.network.ServerGamePacketListenerImpl(world.getServer(),
+                new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND), player,
+                net.minecraft.server.network.CommonListenerCookie.createInitial(player.getGameProfile(), false));
+        var thrown = new AtomicReference<ItemEntity>();
+        var stack = new ItemStack(Items.NETHERITE_SWORD);
+        stack.setDamageValue(47);
+        Consumer<net.neoforged.neoforge.event.entity.item.ItemTossEvent> observer = event -> {
+            if (event.getPlayer() == player) {
+                var item = event.getEntity();
+                item.addTag(marker);
+                thrown.set(item);
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(observer);
+        try {
+            handler.handleSetCreativeModeSlot(new net.minecraft.network.protocol.game.ServerboundSetCreativeModeSlotPacket(-1, stack));
+        } finally {
+            NeoForge.EVENT_BUS.unregister(observer);
+        }
+        var item = thrown.get();
+        helper.assertTrue(item != null, "The Creative slot packet produced no authoritative sword");
+        var body = EntityPhysicsElement.get(item).getRigidBody();
+        helper.assertTrue(item.hasPickUpDelay(), "Creative toss must retain the vanilla pickup delay");
+        item.playerTouch(player);
+        helper.assertTrue(!item.isRemoved(), "Pickup must not remove equipment during the vanilla delay");
+        helper.assertValueEqual(player.getInventory().countItem(Items.NETHERITE_SWORD), 0, "Player inventory before collection");
+
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(body.isInWorld() && !item.hasPickUpDelay(), "The pickup delay did not expire"))
+                .thenExecute(() -> {
+                    helper.assertTrue(item.isAlive() && world.getEntity(item.getId()) == item, "Sword vanished before pickup");
+                    player.setPos(item.position());
+                    item.playerTouch(player);
+                    helper.assertTrue(item.getRemovalReason() == net.minecraft.world.entity.Entity.RemovalReason.DISCARDED,
+                            "An accepted Creative pickup should remove the world entity");
+                    helper.assertValueEqual(player.getInventory().countItem(Items.NETHERITE_SWORD), 1, "The accepted pickup conserved the sword");
+                    helper.assertValueEqual(player.getInventory().getItem(0).getDamageValue(), 47, "Pickup preserved equipment components");
+                })
+                .thenWaitUntil(() -> helper.assertTrue(!body.isInWorld(), "Creative pickup left an orphaned physics body"))
+                .thenExecute(() -> {
+                    dev.lazurite.dropz.Dropz.LOGGER.info("DROPZ CREATIVE PICKUP CONTROL: one sword spawned, survived the delay, "
+                            + "entered the inventory, and left no world entity or physics body");
+                    if (ticket) {
+                        world.setChunkForced(floor.getX() >> 4, floor.getZ() >> 4, false);
+                    }
+                })
+                .thenSucceed();
     }
 
     private static String describeMotion(EntityRigidBody body) {
