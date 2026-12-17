@@ -187,9 +187,17 @@ public final class ItemEffects {
         var state = ((ItemEffectAccess) item).dropz$getEffectState();
         if (state != null && Config.gameplay().itemStatusEffects() && state.epoch == Config.itemEffectEpoch()) {
             var effects = new CompoundTag();
-            effects.putLongArray("Until", state.expires);
-            effects.putIntArray("Options", state.options);
+            effects.putInt("Version", 1);
             effects.putInt("Epoch", state.epoch);
+            for (var type : TYPES) {
+                int index = type.ordinal();
+                if (state.expires[index] > item.level().getGameTime()) {
+                    var entry = new CompoundTag();
+                    entry.putLong("Until", state.expires[index]);
+                    entry.putInt("Options", state.options[index]);
+                    effects.put(type.effect.unwrapKey().orElseThrow().location().toString(), entry);
+                }
+            }
             tag.put(SAVE_KEY, effects);
         }
     }
@@ -201,10 +209,29 @@ public final class ItemEffects {
         if (Config.gameplay().itemStatusEffects() && tag.contains(SAVE_KEY, Tag.TAG_COMPOUND)) {
             var saved = tag.getCompound(SAVE_KEY);
             int epoch = saved.getInt("Epoch");
-            var ends = saved.getLongArray("Until");
-            var options = saved.getIntArray("Options");
-            if (epoch == Config.itemEffectEpoch() && ends.length == TYPES.length && options.length == TYPES.length) {
-                access.dropz$setEffectState(new State(epoch, ends, options));
+            if (epoch == Config.itemEffectEpoch()) {
+                if (saved.getInt("Version") == 1) {
+                    var state = new State(epoch);
+                    for (var type : TYPES) {
+                        var entry = saved.getCompound(type.effect.unwrapKey().orElseThrow().location().toString());
+                        state.expires[type.ordinal()] = entry.getLong("Until");
+                        state.options[type.ordinal()] = entry.getInt("Options") & 1023;
+                    }
+                    access.dropz$setEffectState(state);
+                } else if (!saved.contains("Version")) {
+                    // 1.5.0-alpha stored five parallel slots in this fixed historical order.
+                    var ends = saved.getLongArray("Until");
+                    var options = saved.getIntArray("Options");
+                    var legacy = new Type[]{Type.GLOW, Type.HIDE, Type.SLOW, Type.LIFT, Type.FIRE};
+                    if (ends.length == legacy.length && options.length == legacy.length) {
+                        var state = new State(epoch);
+                        for (int i = 0; i < legacy.length; i++) {
+                            state.expires[legacy[i].ordinal()] = ends[i];
+                            state.options[legacy[i].ordinal()] = options[i] & 1023;
+                        }
+                        access.dropz$setEffectState(state);
+                    }
+                }
             }
         }
         if (previouslyAffected || access.dropz$getEffectState() != null) {

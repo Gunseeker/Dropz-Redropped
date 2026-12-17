@@ -6,6 +6,8 @@ import com.jme3.math.Vector3f;
 import dev.lazurite.dropz.Dropz;
 import dev.lazurite.dropz.effect.ItemEffectAccess;
 import dev.lazurite.dropz.effect.ItemEffects;
+import dev.lazurite.dropz.physics.EmbeddedArrows;
+import java.util.List;
 import net.minecraft.core.particles.ColorParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -42,8 +44,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ItemEntity.class)
-public abstract class ItemEntityMixin extends Entity implements EntityPhysicsElement, ItemStorage, ItemEffectAccess {
+public abstract class ItemEntityMixin extends Entity implements EntityPhysicsElement, ItemStorage, ItemEffectAccess, EmbeddedArrows.Holder {
     @Unique private EntityRigidBody dropz$body;
+    @Unique private List<EmbeddedArrows.Attachment> dropz$arrows;
+    @Unique private Player dropz$arrowCollector;
+    @Unique private boolean dropz$damageRemoval;
+    @Shadow private int age;
+    @Shadow public int lifespan;
     @Unique private ItemEffects.State dropz$effects;
     @Unique private int dropz$effectFlags;
     @Unique private int dropz$effectColor = ItemEffects.NO_PARTICLES;
@@ -51,6 +58,7 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
     @Unique private boolean dropz$buoyant;
     @Unique private boolean dropz$lavaResistant;
     @Unique private ModelPattern dropz$pattern;
+    @Unique private int dropz$itemModelRevision;
     @Unique private ItemPhysicsMaterial dropz$material;
     @Unique private net.minecraft.world.item.Item dropz$materialItem;
     @Unique private int dropz$materialRevision = -1;
@@ -65,6 +73,53 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
 
     private ItemEntityMixin(EntityType<?> type, Level level) {
         super(type, level);
+    }
+
+    @Override
+    public List<EmbeddedArrows.Attachment> dropz$arrows() {
+        return dropz$arrows;
+    }
+
+    @Override
+    public void dropz$setArrows(List<EmbeddedArrows.Attachment> attachments) {
+        dropz$arrows = attachments;
+    }
+
+    @Override
+    public Player dropz$arrowCollector() {
+        return dropz$arrowCollector;
+    }
+
+    @Override
+    public boolean dropz$allowArrowRecovery() {
+        return !dropz$damageRemoval && age < lifespan;
+    }
+
+    @WrapMethod(method = "hurt")
+    private boolean dropz$markDamageRemoval(DamageSource source, float amount, Operation<Boolean> original) {
+        if (dropz$arrows == null) {
+            return original.call(source, amount);
+        }
+        dropz$damageRemoval = true;
+        try {
+            return original.call(source, amount);
+        } finally {
+            dropz$damageRemoval = false;
+        }
+    }
+
+    @WrapMethod(method = "playerTouch")
+    private void dropz$trackArrowCollector(Player player, Operation<Void> original) {
+        if (dropz$arrows == null) {
+            original.call(player);
+            return;
+        }
+        dropz$arrowCollector = player;
+        try {
+            original.call(player);
+        } finally {
+            dropz$arrowCollector = null;
+        }
     }
 
     @Override
@@ -135,6 +190,7 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
 
     @Inject(method = "addAdditionalSaveData", at = @At("TAIL"))
     private void dropz$saveEffects(CompoundTag tag, CallbackInfo callback) {
+        EmbeddedArrows.save((ItemEntity) (Object) this, tag);
         if (dropz$effects != null) {
             ItemEffects.save((ItemEntity) (Object) this, tag);
         }
@@ -143,11 +199,13 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
     @Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
     private void dropz$loadEffects(CompoundTag tag, CallbackInfo callback) {
         ItemEffects.load((ItemEntity) (Object) this, tag);
+        EmbeddedArrows.load((ItemEntity) (Object) this, tag);
     }
 
     @Inject(method = "tryToMerge", at = @At("HEAD"), cancellable = true)
     private void dropz$requireCompatibleEffects(ItemEntity other, CallbackInfo callback) {
-        if (!ItemEffects.canMerge((ItemEntity) (Object) this, other)) {
+        var item = (ItemEntity) (Object) this;
+        if (!ItemEffects.canMerge(item, other) || !EmbeddedArrows.canMerge(item, other)) {
             callback.cancel();
         }
     }
@@ -156,6 +214,13 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
     private static void dropz$mergeEffectExpiry(ItemEntity first, ItemStack stack, ItemEntity second,
                                               ItemStack other, CallbackInfo callback) {
         ItemEffects.shortenMerge(first, second);
+    }
+
+    @Inject(method = "merge(Lnet/minecraft/world/entity/item/ItemEntity;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/entity/item/ItemEntity;Lnet/minecraft/world/item/ItemStack;)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/item/ItemEntity;discard()V"))
+    private static void dropz$transferMergedArrows(ItemEntity first, ItemStack stack, ItemEntity second,
+                                                   ItemStack other, CallbackInfo callback) {
+        EmbeddedArrows.transfer(first, second);
     }
 
     @Override
@@ -306,6 +371,7 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             }
             var stack = getItem();
             dropz$lastStack = stack.copyWithCount(1);
+            dropz$itemModelRevision = space.getModelPatterns().getItemRevision();
             dropz$pattern = ShapeGenerator.getPattern(level(), stack);
             dropz$box = ShapeGenerator.bounds(dropz$pattern);
             var body = new EntityRigidBody(this, space, ShapeGenerator.shape(stack, dropz$box), 2.5f, 0.25f, 1.0f, 0.5f);
@@ -426,6 +492,12 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             body.getSpace().updateEntityBody(body, target -> material.apply(target, variation));
         }
         boolean stackChanged = !ItemStack.isSameItemSameComponents(dropz$lastStack, stack);
+        var space = body.getSpace();
+        int revision = space.getModelPatterns().getItemRevision();
+        if (!stackChanged && dropz$itemModelRevision == revision) {
+            return;
+        }
+        dropz$itemModelRevision = revision;
         var pattern = ShapeGenerator.getPattern(level(), stack);
         if (!stackChanged && pattern == dropz$pattern) {
             return;
@@ -436,7 +508,6 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
         dropz$pattern = pattern;
         dropz$box = ShapeGenerator.bounds(pattern);
         var shape = ShapeGenerator.shape(stack, dropz$box);
-        var space = body.getSpace();
         space.getWorkerThread().execute(() -> {
             if (!space.isClosed() && !isRemoved()) {
                 body.setCollisionShape(shape);

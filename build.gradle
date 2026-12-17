@@ -126,7 +126,7 @@ tasks.named('processResources', ProcessResources) {
 }
 
 tasks.named('processGameTestResources', ProcessResources) {
-    def testedVersion = baselinePackage.isPresent() ? '1.4.0-alpha' : mod_version
+    def testedVersion = baselinePackage.isPresent() ? '1.5.0-alpha' : mod_version
     inputs.property('tested_mod_version', testedVersion)
     for (namespace in ['dropz_perf', 'dropz_weapon']) {
         from('src/gameTest/resources/data/dropz_test/structure') { into "data/${namespace}/structure" }
@@ -147,10 +147,20 @@ tasks.named('jar', Jar) {
     from('LICENSE') { into 'META-INF' }
 }
 
+def removeStalePhysicsJars = { File directory, String intended ->
+    directory.listFiles()?.findAll { candidate ->
+        candidate.isFile() && candidate.name != intended &&
+                (candidate.name ==~ /Dropz-Redropped-[0-9].*\.jar/ || candidate.name ==~ /rayon-[0-9].*\.jar/)
+    }?.each { candidate ->
+        if (!candidate.delete()) { throw new GradleException("Could not remove stale test mod ${candidate}") }
+    }
+}
+
 def installGameTestMod = tasks.register('installGameTestMod', Copy) {
     from tasks.named('jar')
     if (compatibilityMods.isPresent()) { from(fileTree(compatibilityMods.get()) { include '*.jar' }) }
     into new File(testDirectory('gametest'), 'mods')
+    doFirst { removeStalePhysicsJars(destinationDir, tasks.named('jar').get().archiveFileName.get()) }
 }
 tasks.named('runGameTestServer') {
     dependsOn installGameTestMod
@@ -159,6 +169,7 @@ tasks.named('runGameTestServer') {
 def installPerformanceMod = tasks.register('installPerformanceMod', Copy) {
     from(baselinePackage.isPresent() ? file(baselinePackage.get()) : tasks.named('jar'))
     into new File(performanceDirectory, 'mods')
+    doFirst { removeStalePhysicsJars(destinationDir, baselinePackage.isPresent() ? file(baselinePackage.get()).name : tasks.named('jar').get().archiveFileName.get()) }
 }
 tasks.named('runPerformanceServer') {
     dependsOn installPerformanceMod
@@ -181,6 +192,7 @@ def installClientSmokeMod = tasks.register('installClientSmokeMod', Copy) {
     from tasks.named('jar')
     if (compatibilityMods.isPresent()) { from(fileTree(compatibilityMods.get()) { include '*.jar' }) }
     into new File(testDirectory('client-smoke'), 'mods')
+    doFirst { removeStalePhysicsJars(destinationDir, tasks.named('jar').get().archiveFileName.get()) }
     doLast { prepareSmokeClientOptions('client-smoke') }
 }
 tasks.named('runClientSmoke') {
@@ -191,6 +203,7 @@ def installDedicatedSmokeMod = tasks.register('installDedicatedSmokeMod', Copy) 
     from tasks.named('jar')
     if (compatibilityMods.isPresent()) { from(fileTree(compatibilityMods.get()) { include '*.jar' }) }
     into new File(testDirectory('dedicated-smoke'), 'mods')
+    doFirst { removeStalePhysicsJars(destinationDir, tasks.named('jar').get().archiveFileName.get()) }
     doLast {
         new File(testDirectory('dedicated-smoke'), 'server.properties').text = '''
 server-ip=127.0.0.1
@@ -212,6 +225,7 @@ def installLoopbackClientMod = tasks.register('installLoopbackClientMod', Copy) 
     from tasks.named('jar')
     if (compatibilityMods.isPresent()) { from(fileTree(compatibilityMods.get()) { include '*.jar' }) }
     into new File(testDirectory('loopback-client'), 'mods')
+    doFirst { removeStalePhysicsJars(destinationDir, tasks.named('jar').get().archiveFileName.get()) }
     doLast { prepareSmokeClientOptions('loopback-client') }
 }
 tasks.named('runDedicatedSmokeServer') {

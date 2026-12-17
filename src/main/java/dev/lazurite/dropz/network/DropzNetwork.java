@@ -24,6 +24,7 @@ public final class DropzNetwork {
     private static Config.Gameplay serverRules;
     private static boolean specialItemPhysics;
     private static boolean itemStatusEffects;
+    private static int impactRules;
     private static java.util.function.Consumer<ChargeLevel> chargeFeedback = ignored -> {};
 
     private DropzNetwork() {}
@@ -31,6 +32,8 @@ public final class DropzNetwork {
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1").optional();
         ItemEffectNetworking.register(registrar);
+        EmbeddedArrowNetworking.register(registrar);
+        registrar.playToClient(ImpactRules.TYPE, ImpactRules.CODEC, (payload, context) -> impactRules = payload.flags());
         registrar.playToClient(ItemEffectRules.TYPE, ItemEffectRules.CODEC, (payload, context) -> itemStatusEffects = payload.enabled());
         registrar.playToClient(Dropz.Capability.TYPE, Dropz.Capability.CODEC, (payload, context) -> {});
         registrar.playToClient(Rules.TYPE, Rules.CODEC, (payload, context) -> serverRules = payload.settings());
@@ -82,10 +85,15 @@ public final class DropzNetwork {
         return itemStatusEffects;
     }
 
+    public static boolean projectileInterception() { return (impactRules & 1) != 0; }
+
+    public static boolean redstoneInteractions() { return (impactRules & 2) != 0; }
+
     public static void clearServerRules() {
         serverRules = null;
         specialItemPhysics = false;
         itemStatusEffects = false;
+        impactRules = 0;
     }
 
     private static void playerTick(PlayerTickEvent.Post event) {
@@ -97,6 +105,9 @@ public final class DropzNetwork {
         if (SENT_RULES.get(player) != rules) {
             SENT_RULES.put(player, rules);
             PacketDistributor.sendToPlayer(player, new Rules(rules));
+            if (player.connection.hasChannel(ImpactRules.TYPE)) {
+                PacketDistributor.sendToPlayer(player, new ImpactRules((rules.projectileInterception() ? 1 : 0) | (rules.redstoneInteractions() ? 2 : 0)));
+            }
             if (player.connection.hasChannel(ItemEffectRules.TYPE)) {
                 PacketDistributor.sendToPlayer(player, new ItemEffectRules(rules.itemStatusEffects()));
             }
@@ -180,6 +191,17 @@ public final class DropzNetwork {
 
         @Override
         public Type<PickupRequest> type() {
+            return TYPE;
+        }
+    }
+
+    public record ImpactRules(int flags) implements CustomPacketPayload {
+        public static final Type<ImpactRules> TYPE = new Type<>(id("impact_rules"));
+        public static final StreamCodec<FriendlyByteBuf, ImpactRules> CODEC = StreamCodec.of(
+                (buf, value) -> buf.writeByte(value.flags()), buf -> new ImpactRules(buf.readUnsignedByte()));
+
+        @Override
+        public Type<ImpactRules> type() {
             return TYPE;
         }
     }

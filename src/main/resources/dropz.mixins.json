@@ -5,9 +5,14 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "common.ItemEntityMixin",
+    "common.ArrowInterceptionMixin",
+    "common.ProjectileSweepMixin",
+    "common.ProjectileInterceptionMixin",
+    "common.EmbeddedArrowRemovalMixin",
     "common.ThrownPotionMixin",
     "common.AreaEffectCloudMixin",
     "common.access.SpectralArrowAccess",
+    "common.access.TargetBlockAccess",
     "common.PlayerMixin",
     "common.ServerDropInputMixin",
     "common.access.ItemEntityAccess"

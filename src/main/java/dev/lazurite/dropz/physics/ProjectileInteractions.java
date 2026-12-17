@@ -17,6 +17,9 @@ import dev.lazurite.dropz.util.Config;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
 import dev.lazurite.rayon.impl.bullet.math.Convert;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.phys.EntityHitResult;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.ThrowableProjectile;
@@ -32,12 +35,10 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.WeakHashMap;
 
-/** Observes projectile travel without changing vanilla target selection, damage or flight. */
+/** Selects item interception against vanilla hit limits and observes passthrough projectiles. */
 public final class ProjectileInteractions {
     private static final List<MobEffectInstance> SHULKER_EFFECTS = List.of(new MobEffectInstance(MobEffects.LEVITATION, 200));
     private static final Map<Projectile, Flight> FLIGHTS = new WeakHashMap<>();
@@ -56,6 +57,10 @@ public final class ProjectileInteractions {
             return;
         }
         var rules = Config.gameplay();
+        if (rules.projectileInterception() && response(projectile) != Response.PASS) {
+            FLIGHTS.remove(projectile);
+            return;
+        }
         // Wind charges belong to the exploding family and already use Rayon's explosion path.
         boolean momentum = rules.enableProjectileInteractions() && (projectile instanceof AbstractArrow || projectile instanceof ThrowableProjectile);
         boolean effectsAllowed = rules.itemStatusEffects();
@@ -94,7 +99,7 @@ public final class ProjectileInteractions {
             return;
         }
         var flight = FLIGHTS.get(event.getProjectile());
-        if (flight != null && flight.impact == null) {
+        if (!(event.getRayTraceResult() instanceof ItemHit) && flight != null && flight.impact == null) {
             flight.impact = event.getRayTraceResult().getLocation();
         }
     }
@@ -126,12 +131,12 @@ public final class ProjectileInteractions {
         // projectile's clipped segment is shorter than its incoming motion.
         var velocity = flight.impact == null && !projectile.isRemoved() ? travel : flight.velocity;
         var velocityPerSecond = velocity.scale(20);
-        var hitIds = new HashSet<Integer>();
+        var hitIds = flight.currentHits;
+        hitIds.clear();
         double radius = Math.min(0.12, projectile.getBbWidth() * 0.5);
-        for (var item : world.getEntitiesOfClass(ItemEntity.class, new AABB(flight.start, end).inflate(2), ItemEntity::isAlive)) {
+        for (var item : world.getEntitiesOfClass(ItemEntity.class, new AABB(flight.start, end).inflate(radius + 0.08), ItemEntity::isAlive)) {
             var hit = ItemTargeting.intersect(item, flight.start, end, radius);
-            if (hit == null || world.clip(new ClipContext(flight.start, hit.surface(), ClipContext.Block.COLLIDER,
-                    ClipContext.Fluid.NONE, projectile)).getType() != HitResult.Type.MISS) {
+            if (hit == null || hit.entryDistanceSquared() >= flight.start.distanceToSqr(end)) {
                 continue;
             }
             hitIds.add(item.getId());
@@ -144,7 +149,70 @@ public final class ProjectileInteractions {
                 }
             }
         }
+        flight.currentHits = flight.previousHits;
         flight.previousHits = hitIds;
+    }
+
+    private static Response response(Projectile projectile) {
+        var type = projectile.getType();
+        if (type == EntityType.ARROW || type == EntityType.SPECTRAL_ARROW) {
+            return Response.EMBED;
+        }
+        if (type == EntityType.SNOWBALL || type == EntityType.EGG || type == EntityType.SHULKER_BULLET) {
+            return Response.BREAK;
+        }
+        return Response.PASS;
+    }
+
+    public static ItemHit interception(Projectile projectile, Vec3 start, Vec3 terrainLimit, HitResult vanilla) {
+        if (projectile.level().isClientSide() || !Config.gameplay().projectileInterception()
+                || response(projectile) == Response.PASS || projectile.isRemoved()) {
+            return null;
+        }
+        var end = terrainLimit;
+        if (vanilla instanceof EntityHitResult entityHit) {
+            var box = entityHit.getEntity().getBoundingBox().inflate(0.3);
+            end = box.contains(start) ? start : box.clip(start, terrainLimit).orElse(entityHit.getLocation());
+        } else if (vanilla != null && vanilla.getType() == HitResult.Type.BLOCK) {
+            end = vanilla.getLocation();
+        }
+        double limit = start.distanceToSqr(end);
+        if (limit < 1.0e-8) {
+            return null;
+        }
+        double padding = Math.min(0.12, projectile.getBbWidth() * 0.5);
+        ItemTargeting.Hit best = null;
+        for (var item : projectile.level().getEntitiesOfClass(ItemEntity.class,
+                new AABB(start, end).inflate(padding + 0.08), ItemEntity::isAlive)) {
+            var hit = ItemTargeting.intersect(item, start, end, padding);
+            if (hit != null && hit.entryDistanceSquared() + 1.0e-8 < limit) {
+                best = hit;
+                limit = hit.entryDistanceSquared();
+            }
+        }
+        return best == null ? null : new ItemHit(best.item(), best.surface());
+    }
+
+    public static void resolve(Projectile projectile, ItemHit hit) {
+        var item = (ItemEntity) hit.getEntity();
+        var velocity = projectile.getDeltaMovement().scale(20);
+        if (Config.gameplay().enableProjectileInteractions()) {
+            transferMomentum(item, hit.getLocation(), velocity, effectiveMass(projectile), projectile);
+        }
+        if (Config.gameplay().itemStatusEffects()) {
+            ItemEffectDelivery.apply(item, effects(projectile, null));
+        }
+        if (response(projectile) == Response.EMBED) {
+            EmbeddedArrows.embed(item, (AbstractArrow) projectile, hit.getLocation(), velocity);
+        }
+    }
+
+    private enum Response { PASS, BREAK, EMBED }
+
+    public static final class ItemHit extends EntityHitResult {
+        private ItemHit(ItemEntity item, Vec3 position) {
+            super(item, position);
+        }
     }
 
     private static List<MobEffectInstance> effects(Projectile projectile, Flight flight) {
@@ -225,6 +293,7 @@ public final class ProjectileInteractions {
         private Vec3 start;
         private Vec3 velocity;
         private Vec3 impact;
-        private Set<Integer> previousHits = new HashSet<>();
+        private IntOpenHashSet previousHits = new IntOpenHashSet();
+        private IntOpenHashSet currentHits = new IntOpenHashSet();
     }
 }

@@ -34,6 +34,8 @@ public final class DropzConfigScreen extends Screen {
     private boolean projectileInteractions;
     private boolean specialItemPhysics;
     private boolean itemStatusEffects;
+    private boolean interception;
+    private boolean redstone;
 
     private boolean showCharge;
     private boolean chargeSounds;
@@ -73,6 +75,7 @@ public final class DropzConfigScreen extends Screen {
             case THROWING -> throwing();
             case PICKUP -> pickup();
             case PHYSICS -> physics();
+            case IMPACTS -> impacts();
         }
         int actionWidth = (contentWidth - 8) / 3;
         int footer = height - 29;
@@ -122,9 +125,14 @@ public final class DropzConfigScreen extends Screen {
         toggle("combine_items", mergeItems, editGameplay, value -> mergeItems = value);
         toggle("buoyancy", buoyancy, editGameplay, value -> buoyancy = value);
         toggle("entity_interactions", entityInteractions, editGameplay, value -> entityInteractions = value);
-        toggle("projectile_interactions", projectileInteractions, editGameplay, value -> projectileInteractions = value);
         toggle("special_item_physics", specialItemPhysics, editGameplay, value -> specialItemPhysics = value);
         toggle("item_status_effects", itemStatusEffects, editGameplay, value -> itemStatusEffects = value);
+    }
+
+    private void impacts() {
+        toggle("projectile_interactions", projectileInteractions, editGameplay, value -> projectileInteractions = value);
+        toggle("projectile_interception", interception, editGameplay, value -> interception = value);
+        toggle("redstone_interactions", redstone, editGameplay, value -> redstone = value);
     }
 
     private void toggle(String key, boolean current, boolean enabled, java.util.function.Consumer<Boolean> onChange) {
@@ -188,9 +196,15 @@ public final class DropzConfigScreen extends Screen {
                     mergeItems = gameplay.doItemCombination();
                     buoyancy = gameplay.doBuoyancy();
                     entityInteractions = gameplay.enableEntityInteractions();
-                    projectileInteractions = gameplay.enableProjectileInteractions();
                     specialItemPhysics = gameplay.specialItemPhysics();
                     itemStatusEffects = gameplay.itemStatusEffects();
+                }
+            }
+            case IMPACTS -> {
+                if (editGameplay) {
+                    projectileInteractions = gameplay.enableProjectileInteractions();
+                    interception = gameplay.projectileInterception();
+                    redstone = gameplay.redstoneInteractions();
                 }
             }
         }
@@ -200,7 +214,7 @@ public final class DropzConfigScreen extends Screen {
 
     private void save() {
         if (editGameplay && !Config.save(new Config.Gameplay(normalStrength, sneakingThrows, chargedThrowing, chargeInterval,
-                mergeItems, buoyancy, allowPersonalPickup, entityInteractions, projectileInteractions, specialItemPhysics, itemStatusEffects))) {
+                mergeItems, buoyancy, allowPersonalPickup, entityInteractions, projectileInteractions, specialItemPhysics, itemStatusEffects, interception, redstone))) {
             saveFailed = true;
             return;
         }
@@ -223,6 +237,8 @@ public final class DropzConfigScreen extends Screen {
         projectileInteractions = value.enableProjectileInteractions();
         specialItemPhysics = editGameplay ? value.specialItemPhysics() : DropzNetwork.specialItemPhysics();
         itemStatusEffects = editGameplay ? value.itemStatusEffects() : DropzNetwork.itemStatusEffects();
+        interception = editGameplay ? value.projectileInterception() : DropzNetwork.projectileInterception();
+        redstone = editGameplay ? value.redstoneInteractions() : DropzNetwork.redstoneInteractions();
     }
 
     private void setPreferences(ClientConfig.Preferences value) {
@@ -253,7 +269,7 @@ public final class DropzConfigScreen extends Screen {
     }
 
     private enum Page {
-        THROWING("throwing"), PICKUP("pickup"), PHYSICS("physics");
+        THROWING("throwing"), PICKUP("pickup"), PHYSICS("physics"), IMPACTS("impacts");
 
         private final String id;
 

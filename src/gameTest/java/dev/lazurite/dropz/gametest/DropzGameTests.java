@@ -1861,7 +1861,7 @@ public final class DropzGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 1400)
-    public static void sweepsProjectilesAcrossItemGeometryWithoutChangingTheirFlight(GameTestHelper helper) {
+    public static void interceptsSupportedProjectilesAndLetsTridentsThrough(GameTestHelper helper) {
         var world = helper.getLevel();
         var floor = new BlockPos(205, 111, -237);
         var chunk = new ChunkPos(floor);
@@ -1922,11 +1922,14 @@ public final class DropzGameTests {
                             "A projectile displaced a stack through glass");
                     helper.assertTrue(projectiles.get(3).isRemoved() && projectiles.get(4).isRemoved(),
                             "Thrown items must still break on their normal block collision");
-                    for (int index = 0; index < 3; index++) {
-                        var arrow = projectiles.get(index);
-                        helper.assertTrue(!arrow.isRemoved() && arrow.getX() > floor.getX() + 5.55,
-                                "Recoverable projectile did not reach its normal block collision");
+                    for (int index = 0; index < 2; index++) {
+                        var attachments = dev.lazurite.dropz.physics.EmbeddedArrows.get(items.get(index));
+                        helper.assertTrue(projectiles.get(index).isRemoved() && attachments != null && attachments.size() == 1,
+                                "Arrow did not embed exactly once");
                     }
+                    var trident = projectiles.get(2);
+                    helper.assertTrue(!trident.isRemoved() && trident.getX() > floor.getX() + 5.55,
+                            "Trident did not reach its normal block collision");
                 })
                 .thenExecute(() -> {
                     projectiles.forEach(net.minecraft.world.entity.Entity::discard);

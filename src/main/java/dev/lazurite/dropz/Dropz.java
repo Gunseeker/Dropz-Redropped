@@ -4,6 +4,7 @@ import dev.lazurite.dropz.mixin.common.access.ItemEntityAccess;
 import dev.lazurite.dropz.network.DropzNetwork;
 import dev.lazurite.dropz.pickup.ServerPickup;
 import dev.lazurite.dropz.physics.ProjectileInteractions;
+import dev.lazurite.dropz.physics.InteractiveImpacts;
 import dev.lazurite.dropz.physics.ItemPhysicsMaterial;
 import net.neoforged.neoforge.common.NeoForge;
 import dev.lazurite.dropz.throwing.ServerThrowing;
@@ -38,6 +39,7 @@ public final class Dropz {
         ServerThrowing.register();
         ServerPickup.register();
         ProjectileInteractions.register();
+        InteractiveImpacts.register();
         NeoForge.EVENT_BUS.addListener(ItemPhysicsMaterial::onTagsUpdated);
         ElementCollisionEvents.ELEMENT_COLLISION.register(Dropz::onCollision);
         if (FMLEnvironment.dist.isClient()) {

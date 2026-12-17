@@ -65,7 +65,8 @@ public final class ItemTargeting {
                 net.minecraft.util.Mth.clamp(point.y, bounds.minY, bounds.maxY),
                 net.minecraft.util.Mth.clamp(point.z, bounds.minZ, bounds.maxZ));
         var surface = rotate(actual, rotation).add(origin);
-        return new Hit(item, start.distanceToSqr(surface), surface);
+        double entryDistance = localStart.distanceToSqr(point);
+        return new Hit(item, start.distanceToSqr(surface), surface, entryDistance);
     }
 
     private static Vec3 rotate(Vec3 point, org.joml.Quaternionf rotation) {
@@ -73,5 +74,5 @@ public final class ItemTargeting {
         return new Vec3(local.x, local.y, local.z);
     }
 
-    public record Hit(ItemEntity item, double distanceSquared, Vec3 surface) {}
+    public record Hit(ItemEntity item, double distanceSquared, Vec3 surface, double entryDistanceSquared) {}
 }

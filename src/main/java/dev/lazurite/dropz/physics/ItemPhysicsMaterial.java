@@ -1,35 +1,40 @@
 package dev.lazurite.dropz.physics;
 
-import dev.lazurite.dropz.Dropz;
 import dev.lazurite.rayon.impl.bullet.collision.body.ElementRigidBody;
 import dev.lazurite.rayon.impl.bullet.collision.body.ElementRigidBody.Aerodynamics;
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
+
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Profiles for dropped items. Placed blocks use Rayon's terrain materials. */
-public enum ItemPhysicsMaterial {
-    ORDINARY(null, 1, 0, 0, null),
-    SLIPPERY("slippery", 0.15f, 0, 0, null),
-    EXTRA_SLIPPERY("extra_slippery", 0.075f, 0, 0, null),
-    ELASTIC("elastic", 1, 0.9f, 0, null),
-    BOUNCY("bouncy", 1, 0.44f, 0, null),
-    ADHESIVE("adhesive", 4, 0, 0, null),
-    PAPER("paper_like", 1, 0, 1.35f, new Aerodynamics(0.8f, 1.2f, 0.1f, 0.55f, 3.7f)),
-    TAG("fluttering_tags", 1, 0, 0.79f, new Aerodynamics(0.46f, 0.62f, 0.08f, 0.34f, 3.2f)),
-    WING("gliding", 1, 0, 0.5f, new Aerodynamics(0.42f, 0.7f, 0.88f, -0.52f, 2.25f)),
-    MEMBRANE("light_membranes", 1, 0, 0.5f, new Aerodynamics(0.12f, 0.28f, 0.06f, 0.12f, 2.8f)),
-    FEATHERWEIGHT("featherweight", 1, 0, 1.98f, new Aerodynamics(0.11f, 0.17f, 0.08f, 0.16f, 1.9f)),
-    SLOW_FALLING("slow_falling", 1, 0, 0.5f, null);
+/** Independent intrinsic properties with a shared set of precomputed combinations. */
+public record ItemPhysicsMaterial(int properties) {
+    public static final int SLIPPERY = 1;
+    public static final int BOUNCY = 2;
+    public static final int STICKY = 4;
+    public static final int SLOW_FALLING = 8;
+    public static final int FLUTTERING = 16;
 
-    private static final ItemPhysicsMaterial[] PROFILES = values();
+    private static final Aerodynamics FLUTTER = new Aerodynamics(0.5f, 0.75f, 0.12f, 0.35f, 3.15f);
+    private static final ItemPhysicsMaterial[] COMBINATIONS = new ItemPhysicsMaterial[32];
+    public static final ItemPhysicsMaterial ORDINARY = new ItemPhysicsMaterial(0);
     private static final AtomicInteger REVISION = new AtomicInteger();
+    private static final java.util.Map<Holder<Item>, ItemPhysicsMaterial> CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    static {
+        COMBINATIONS[0] = ORDINARY;
+        for (int i = 1; i < COMBINATIONS.length; i++) {
+            COMBINATIONS[i] = new ItemPhysicsMaterial(i);
+        }
+    }
 
     public static void onTagsUpdated(TagsUpdatedEvent event) {
+        CACHE.clear();
         REVISION.incrementAndGet();
     }
 
@@ -37,43 +42,56 @@ public enum ItemPhysicsMaterial {
         return REVISION.get();
     }
 
-    private final TagKey<Item> items;
-    private final float friction;
-    private final float impactRestitution;
-    private final float downwardAirResistance;
-    private final Aerodynamics aerodynamics;
-
-    ItemPhysicsMaterial(String tag, float friction, float restitution, float drag, Aerodynamics aerodynamics) {
-        items = tag == null ? null : TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath(Dropz.MODID, tag));
-        this.friction = friction;
-        impactRestitution = restitution;
-        downwardAirResistance = drag;
-        this.aerodynamics = aerodynamics;
+    public static ItemPhysicsMaterial forStack(ItemStack stack, boolean enabled) {
+        return enabled ? CACHE.computeIfAbsent(stack.getItemHolder(), ItemPhysicsMaterial::resolve) : ORDINARY;
     }
 
-    public static ItemPhysicsMaterial forStack(ItemStack stack, boolean enabled) {
-        if (enabled) {
-            for (var material : PROFILES) {
-                if (material.items != null && stack.is(material.items)) {
-                    return material;
-                }
+    private static ItemPhysicsMaterial resolve(Holder<Item> item) {
+        int flags = 0;
+        for (var tag : PropertyTag.values()) {
+            if (item.is(tag.key)) {
+                flags |= tag.flags;
             }
         }
-        return ORDINARY;
+        return COMBINATIONS[flags];
+    }
+
+    public boolean has(int property) {
+        return (properties & property) != 0;
     }
 
     public void apply(ElementRigidBody body, int variation) {
-        body.setFriction(friction);
-        body.setContactRestitution(impactRestitution);
-        if (body.absorbsImpacts() || this == ADHESIVE) {
-            body.setAbsorbsImpacts(this == ADHESIVE);
-            body.setRollingFriction(this == ADHESIVE ? 0.25f : 0);
-            body.setSpinningFriction(this == ADHESIVE ? 0.18f : 0);
+        boolean sticky = has(STICKY);
+        body.setFriction(sticky ? 4 : has(SLIPPERY) ? 0.15f : 1);
+        body.setContactRestitution(!sticky && has(BOUNCY) ? 0.9f : 0);
+        if (body.absorbsImpacts() || sticky) {
+            body.setAbsorbsImpacts(sticky);
+            body.setRollingFriction(sticky ? 0.25f : 0);
+            body.setSpinningFriction(sticky ? 0.18f : 0);
         }
-        body.setDownwardAirResistance(downwardAirResistance);
-        if (aerodynamics != null && body.getAerodynamics() == null) {
+        body.setDownwardAirResistance(has(SLOW_FALLING) ? 0.95f : 0);
+        var aero = has(FLUTTERING) ? FLUTTER : null;
+        if (aero != null && body.getAerodynamics() == null) {
             body.advanceAerodynamicPhase((variation & 65535) * (float) (Math.PI * 2 / 65536));
         }
-        body.setAerodynamics(aerodynamics);
+        body.setAerodynamics(aero);
+    }
+
+    private enum PropertyTag {
+        SLIDE("slippery", SLIPPERY), BLUE("extra_slippery", SLIPPERY),
+        ELASTIC("bouncy", BOUNCY), OLD_ELASTIC("elastic", BOUNCY),
+        ADHERE("sticky", STICKY), OLD_ADHESIVE("adhesive", STICKY),
+        SLOW("slow_falling", SLOW_FALLING), MEMBRANE("light_membranes", SLOW_FALLING),
+        FLUTTER("fluttering", FLUTTERING),
+        PAPER("paper_like", SLOW_FALLING | FLUTTERING), TAG("fluttering_tags", SLOW_FALLING | FLUTTERING),
+        WING("gliding", SLOW_FALLING | FLUTTERING), FEATHER("featherweight", SLOW_FALLING | FLUTTERING);
+
+        final TagKey<Item> key;
+        final int flags;
+
+        PropertyTag(String path, int flags) {
+            this.key = TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("dropz", path));
+            this.flags = flags;
+        }
     }
 }

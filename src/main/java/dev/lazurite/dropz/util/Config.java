@@ -117,7 +117,8 @@ public final class Config {
     public record Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
                            int chargeTickInterval, boolean doItemCombination, boolean doBuoyancy,
                            boolean allowPersonalPickupModes, boolean enableEntityInteractions,
-                           boolean enableProjectileInteractions, boolean specialItemPhysics, boolean itemStatusEffects) {
+                           boolean enableProjectileInteractions, boolean specialItemPhysics, boolean itemStatusEffects,
+                           boolean projectileInterception, boolean redstoneInteractions) {
         public static final Gameplay DEFAULT = new Gameplay(1, true, true, 5, true, true, true, true, true, true);
 
         public Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
@@ -132,6 +133,14 @@ public final class Config {
                         boolean enableEntityInteractions, boolean enableProjectileInteractions, boolean specialItemPhysics) {
             this(normalDropStrength, enableSneakingThrows, enableChargedThrowing, chargeTickInterval, doItemCombination,
                     doBuoyancy, allowPersonalPickupModes, enableEntityInteractions, enableProjectileInteractions, specialItemPhysics, true);
+        }
+
+        public Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
+                        int chargeTickInterval, boolean doItemCombination, boolean doBuoyancy, boolean allowPersonalPickupModes,
+                        boolean enableEntityInteractions, boolean enableProjectileInteractions, boolean specialItemPhysics, boolean itemStatusEffects) {
+            this(normalDropStrength, enableSneakingThrows, enableChargedThrowing, chargeTickInterval, doItemCombination,
+                    doBuoyancy, allowPersonalPickupModes, enableEntityInteractions, enableProjectileInteractions,
+                    specialItemPhysics, itemStatusEffects, true, true);
         }
 
         public Gameplay {
@@ -155,7 +164,8 @@ public final class Config {
                     readBoolean(config, "allowPersonalPickupModes", true),
                     readBoolean(config, "enableEntityInteractions", true),
                     readBoolean(config, "enableProjectileInteractions", true),
-                    readBoolean(config, "specialItemPhysics", true), readBoolean(config, "itemStatusEffects", true));
+                    readBoolean(config, "specialItemPhysics", true), readBoolean(config, "itemStatusEffects", true),
+                    readBoolean(config, "projectileInterception", true), readBoolean(config, "redstoneInteractions", true));
         }
 
         private void write(JsonObject config) {
@@ -170,6 +180,8 @@ public final class Config {
             config.addProperty("enableProjectileInteractions", enableProjectileInteractions);
             config.addProperty("specialItemPhysics", specialItemPhysics);
             config.addProperty("itemStatusEffects", itemStatusEffects);
+            config.addProperty("projectileInterception", projectileInterception);
+            config.addProperty("redstoneInteractions", redstoneInteractions);
         }
     }
 }

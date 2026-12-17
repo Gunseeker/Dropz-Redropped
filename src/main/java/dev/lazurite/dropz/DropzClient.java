@@ -2,6 +2,7 @@ package dev.lazurite.dropz;
 
 import dev.lazurite.dropz.client.DropzConfigScreen;
 import dev.lazurite.dropz.client.ItemEffectRendering;
+import dev.lazurite.dropz.client.EmbeddedArrowRendering;
 import dev.lazurite.dropz.physics.ShapeGenerator;
 import dev.lazurite.dropz.pickup.ClientPickup;
 import dev.lazurite.dropz.throwing.ClientThrowing;
@@ -24,6 +25,7 @@ final class DropzClient {
         container.registerExtensionPoint(IConfigScreenFactory.class, (mod, parent) -> new DropzConfigScreen(parent));
         NeoForge.EVENT_BUS.addListener(DropzClient::addPauseButton);
         NeoForge.EVENT_BUS.addListener(ItemEffectRendering::particles);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) -> EmbeddedArrowRendering.clear());
         ShapeGenerator.setClientCapture(ClientModelCapture::captureGroundItem);
         ClientConfig.read();
         ClientThrowing.register();

@@ -4,7 +4,8 @@ import com.jme3.math.Vector3f;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.lazurite.dropz.util.ItemStorage;
 import dev.lazurite.dropz.client.ItemEffectRendering;
-import net.minecraft.client.renderer.OutlineBufferSource;
+import dev.lazurite.dropz.client.EmbeddedArrowRendering;
+import net.minecraft.client.Minecraft;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
 import dev.lazurite.rayon.impl.Rayon;
 import dev.lazurite.rayon.impl.bullet.math.Convert;
@@ -37,12 +38,24 @@ abstract class ItemEntityRendererMixin extends EntityRenderer<ItemEntity> {
     private void dropz$renderPhysicsItem(ItemEntity item, float yaw, float tickDelta, PoseStack pose,
                                         MultiBufferSource buffers, int light, CallbackInfo callback) {
         boolean invisible = item.isInvisible();
-        if (invisible && !(buffers instanceof OutlineBufferSource)) {
-            callback.cancel();
+        boolean simulated = Rayon.isSimulated(item);
+        if (!simulated) {
+            if (invisible) callback.cancel();
             return;
         }
-        if (!Rayon.isSimulated(item)) {
-            return;
+        MultiBufferSource layers = buffers;
+        if (invisible) {
+            var minecraft = Minecraft.getInstance();
+            if (!minecraft.shouldEntityAppearGlowing(item) || !minecraft.levelRenderer.shouldShowEntityOutlines()) {
+                callback.cancel();
+                return;
+            }
+            // Shader and render-stage wrappers need not expose the underlying buffer type.
+            var outline = minecraft.renderBuffers().outlineBufferSource();
+            int color = item.getTeamColor();
+            outline.setColor(color >> 16 & 255, color >> 8 & 255, color & 255, 255);
+            minecraft.levelRenderer.requestOutlineEffect();
+            layers = ItemEffectRendering.outlineOnly(outline);
         }
 
         var stack = item.getItem();
@@ -63,6 +76,7 @@ abstract class ItemEntityRendererMixin extends EntityRenderer<ItemEntity> {
             pose.translate(position.x + aligned.x - vanillaX, position.y + aligned.y - vanillaY,
                     position.z + aligned.z - vanillaZ);
             pose.mulPose(Convert.toMinecraft(rotation));
+            EmbeddedArrowRendering.render(item, tickDelta, pose, layers, light);
             if (box != null) {
                 var center = box.getCenter(new Vector3f());
                 pose.translate(-center.x, -center.y, -center.z);
@@ -70,7 +84,6 @@ abstract class ItemEntityRendererMixin extends EntityRenderer<ItemEntity> {
                 var translation = model.getTransforms().getTransform(ItemDisplayContext.GROUND).translation;
                 pose.translate(-translation.x(), -translation.y(), -translation.z());
             }
-            var layers = invisible ? ItemEffectRendering.outlineOnly((OutlineBufferSource) buffers) : buffers;
             itemRenderer.render(stack, ItemDisplayContext.GROUND, false, pose, layers, light, OverlayTexture.NO_OVERLAY, model);
         } finally {
             pose.popPose();

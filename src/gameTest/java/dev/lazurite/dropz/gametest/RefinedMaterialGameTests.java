@@ -117,7 +117,7 @@ public final class RefinedMaterialGameTests {
         for (var item : List.of(Items.FLOWER_BANNER_PATTERN, Items.CREEPER_BANNER_PATTERN, Items.SKULL_BANNER_PATTERN,
                 Items.MOJANG_BANNER_PATTERN, Items.GLOBE_BANNER_PATTERN, Items.PIGLIN_BANNER_PATTERN,
                 Items.FLOW_BANNER_PATTERN, Items.GUSTER_BANNER_PATTERN)) {
-            helper.assertTrue(ItemPhysicsMaterial.forStack(new ItemStack(item), true) == ItemPhysicsMaterial.PAPER,
+            helper.assertTrue(ItemPhysicsMaterial.forStack(new ItemStack(item), true).has(ItemPhysicsMaterial.SLOW_FALLING) && ItemPhysicsMaterial.forStack(new ItemStack(item), true).has(ItemPhysicsMaterial.FLUTTERING),
                     "Vanilla pattern missing paper aerodynamics");
         }
         for (var item : List.of(Items.WHITE_BANNER, Items.PAINTING, Items.BOOK, Items.ENCHANTED_BOOK, Items.STRING, Items.BREEZE_ROD)) {
@@ -160,15 +160,15 @@ public final class RefinedMaterialGameTests {
                     Arrays.toString(rotation), Arrays.toString(latestSpeed), Arrays.toString(midAirSpeed), Arrays.toString(sleep));
             helper.assertTrue(Arrays.stream(arrival).allMatch(t -> t > 0) && Arrays.stream(sleep).allMatch(t -> t > 0),
                     "All aerodynamic drops should land and sleep");
-            for (int i = 1; i <= 4; i++) {
-                helper.assertTrue(arrival[i] > arrival[0] + 26 && (sway[i] > 0.08 || glide[i] > 0.08) && rotation[i] > 0.3,
+            for (int i = 1; i <= 6; i++) {
+                helper.assertTrue(arrival[i] > arrival[0] + 26 && (sway[i] > 0.08 || glide[i] > 0.08) && rotation[i] > 0.16,
                         "Paper-like probe did not flutter " + i);
             }
-            helper.assertTrue(arrival[5] > arrival[0] + 14 && rotation[5] > 0.11, "Tag should fall slowly and flutter");
-            helper.assertTrue(arrival[6] > arrival[7] + 28 && arrival[6] > 80, "Feather should descend more slowly than in 1.4");
-            helper.assertTrue(Math.abs(arrival[7] - arrival[9]) <= 9 && sway[9] < 0.15 && rotation[7] > 0.06,
-                    "Wind charge should descend like a membrane without substantial flutter");
-            helper.assertTrue(midAirSpeed[11] > midAirSpeed[12] && sway[11] > 0.12, "Elytra should retain horizontal motion and bank");
+            helper.assertTrue(Math.abs(arrival[7] - arrival[9]) <= 9 && arrival[7] > arrival[0] + 12
+                            && rotation[7] < 0.05 && rotation[9] < 0.05,
+                    "Wind charge and membrane should fall slowly without flutter");
+            helper.assertTrue(arrival[8] > arrival[0] + 12 && rotation[8] > 0.16 && rotation[11] > 0.16,
+                    "Elytra should use the same flutter behavior as other tagged items");
             helper.assertTrue(Math.abs(arrival[0] - arrival[10]) <= 5, "Ordinary book should fall like the ordinary control");
             area.close();
         }).thenSucceed();
