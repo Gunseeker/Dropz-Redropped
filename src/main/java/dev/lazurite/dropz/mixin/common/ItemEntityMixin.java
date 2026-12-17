@@ -4,6 +4,14 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.jme3.math.Vector3f;
 import dev.lazurite.dropz.Dropz;
+import dev.lazurite.dropz.effect.ItemEffectAccess;
+import dev.lazurite.dropz.effect.ItemEffects;
+import net.minecraft.core.particles.ColorParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.damagesource.DamageSource;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import dev.lazurite.dropz.physics.ShapeGenerator;
 import dev.lazurite.dropz.physics.ItemPhysicsMaterial;
 import dev.lazurite.dropz.network.DropzNetwork;
@@ -34,12 +42,19 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ItemEntity.class)
-public abstract class ItemEntityMixin extends Entity implements EntityPhysicsElement, ItemStorage {
+public abstract class ItemEntityMixin extends Entity implements EntityPhysicsElement, ItemStorage, ItemEffectAccess {
     @Unique private EntityRigidBody dropz$body;
+    @Unique private ItemEffects.State dropz$effects;
+    @Unique private int dropz$effectFlags;
+    @Unique private int dropz$effectColor = ItemEffects.NO_PARTICLES;
+    @Unique private ColorParticleOption dropz$effectParticle;
     @Unique private boolean dropz$buoyant;
     @Unique private boolean dropz$lavaResistant;
     @Unique private ModelPattern dropz$pattern;
     @Unique private ItemPhysicsMaterial dropz$material;
+    @Unique private net.minecraft.world.item.Item dropz$materialItem;
+    @Unique private int dropz$materialRevision = -1;
+    @Unique private boolean dropz$specialMaterials;
     @Unique private ItemStack dropz$lastStack = ItemStack.EMPTY;
     @Unique private BoundingBox dropz$box;
     @Unique private int dropz$dryTicks = 4;
@@ -50,6 +65,97 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
 
     private ItemEntityMixin(EntityType<?> type, Level level) {
         super(type, level);
+    }
+
+    @Override
+    public EntityRigidBody dropz$getEffectBody() {
+        return dropz$body;
+    }
+
+    @Override
+    public ItemEffects.State dropz$getEffectState() {
+        return dropz$effects;
+    }
+
+    @Override
+    public void dropz$setEffectState(ItemEffects.State state) {
+        dropz$effects = state;
+    }
+
+    @Override
+    public int dropz$getEffectFlags() {
+        return dropz$effectFlags;
+    }
+
+    @Override
+    public int dropz$getEffectColor() {
+        return dropz$effectColor;
+    }
+
+    @Override
+    public ColorParticleOption dropz$getEffectParticle() {
+        return dropz$effectParticle;
+    }
+
+    @Override
+    public void dropz$setEffectAppearance(int flags, int color) {
+        dropz$effectFlags = flags;
+        if (color != dropz$effectColor) {
+            dropz$effectColor = color;
+            if (level().isClientSide()) {
+                dropz$effectParticle = color == ItemEffects.NO_PARTICLES ? null
+                        : ColorParticleOption.create(ParticleTypes.ENTITY_EFFECT, 0xff000000 | color);
+            }
+        }
+    }
+
+    @Override
+    public boolean isCurrentlyGlowing() {
+        return super.isCurrentlyGlowing() || level().isClientSide() && (dropz$effectFlags & ItemEffects.GLOWING) != 0;
+    }
+
+    @Override
+    public boolean isInvisible() {
+        return super.isInvisible() || level().isClientSide() && (dropz$effectFlags & ItemEffects.INVISIBLE) != 0;
+    }
+
+    @Inject(method = "fireImmune", at = @At("HEAD"), cancellable = true)
+    private void dropz$temporaryFireImmunity(CallbackInfoReturnable<Boolean> callback) {
+        if ((dropz$effectFlags & ItemEffects.FIRE_RESISTANT) != 0 && (level().isClientSide() || Config.gameplay().itemStatusEffects())) {
+            callback.setReturnValue(true);
+        }
+    }
+
+    @Inject(method = "hurt", at = @At("HEAD"), cancellable = true)
+    private void dropz$resistFireDamage(DamageSource source, float amount, CallbackInfoReturnable<Boolean> callback) {
+        if ((dropz$effectFlags & ItemEffects.FIRE_RESISTANT) != 0 && Config.gameplay().itemStatusEffects() && source.is(DamageTypeTags.IS_FIRE)) {
+            callback.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "addAdditionalSaveData", at = @At("TAIL"))
+    private void dropz$saveEffects(CompoundTag tag, CallbackInfo callback) {
+        if (dropz$effects != null) {
+            ItemEffects.save((ItemEntity) (Object) this, tag);
+        }
+    }
+
+    @Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
+    private void dropz$loadEffects(CompoundTag tag, CallbackInfo callback) {
+        ItemEffects.load((ItemEntity) (Object) this, tag);
+    }
+
+    @Inject(method = "tryToMerge", at = @At("HEAD"), cancellable = true)
+    private void dropz$requireCompatibleEffects(ItemEntity other, CallbackInfo callback) {
+        if (!ItemEffects.canMerge((ItemEntity) (Object) this, other)) {
+            callback.cancel();
+        }
+    }
+
+    @Inject(method = "merge(Lnet/minecraft/world/entity/item/ItemEntity;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/entity/item/ItemEntity;Lnet/minecraft/world/item/ItemStack;)V", at = @At("HEAD"))
+    private static void dropz$mergeEffectExpiry(ItemEntity first, ItemStack stack, ItemEntity second,
+                                              ItemStack other, CallbackInfo callback) {
+        ItemEffects.shortenMerge(first, second);
     }
 
     @Override
@@ -99,6 +205,9 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
 
     @WrapMethod(method = "tick")
     private void dropz$tickWithPhysics(Operation<Void> tick) {
+        if (dropz$effects != null) {
+            ItemEffects.tick((ItemEntity) (Object) this);
+        }
         var body = dropz$body;
         if (body == null || !body.isInWorld()) {
             tick.call();
@@ -205,7 +314,10 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             body.setWaterDisplacementVolume(body.getMass() / 550f);
             body.setSleepingThresholds(0.06f, 0.12f);
             dropz$material = dropz$material(stack);
-            dropz$material.apply(body);
+            dropz$material.apply(body, getUUID().hashCode());
+            if (dropz$effectFlags != 0) {
+                ItemEffects.applyToBody(body, dropz$effectFlags);
+            }
             dropz$buoyant = dropz$buoyancyEnabled();
             dropz$lavaResistant = fireImmune();
             body.setLavaPhysicsEnabled(dropz$lavaResistant);
@@ -226,6 +338,14 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
     @Unique
     private ItemPhysicsMaterial dropz$material(ItemStack stack) {
         boolean enabled = level().isClientSide() ? DropzNetwork.specialItemPhysics() : Config.gameplay().specialItemPhysics();
+        int revision = ItemPhysicsMaterial.revision();
+        var item = stack.getItem();
+        if (revision == dropz$materialRevision && item == dropz$materialItem && enabled == dropz$specialMaterials) {
+            return dropz$material;
+        }
+        dropz$materialRevision = revision;
+        dropz$materialItem = item;
+        dropz$specialMaterials = enabled;
         return ItemPhysicsMaterial.forStack(stack, enabled);
     }
 
@@ -286,20 +406,24 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
 
         boolean buoyant = dropz$buoyancyEnabled();
         boolean lavaResistant = fireImmune();
-        if (dropz$buoyant != buoyant || dropz$lavaResistant != lavaResistant) {
+        boolean buoyancyChanged = dropz$buoyant != buoyant;
+        if (buoyancyChanged || dropz$lavaResistant != lavaResistant) {
             dropz$buoyant = buoyant;
             dropz$lavaResistant = lavaResistant;
             body.getSpace().updateEntityBody(body, simulationBody -> {
                 simulationBody.setLavaPhysicsEnabled(lavaResistant);
                 simulationBody.setBuoyancyType(buoyant ? ElementRigidBody.BuoyancyType.WATER : ElementRigidBody.BuoyancyType.NONE);
-                simulationBody.activate();
+                if (buoyancyChanged || simulationBody.getWaterImmersion() > 0 || simulationBody.getLavaImmersion() > 0) {
+                    simulationBody.activate();
+                }
             });
         }
 
         var material = dropz$material(stack);
         if (material != dropz$material) {
             dropz$material = material;
-            body.getSpace().updateEntityBody(body, material::apply);
+            int variation = getUUID().hashCode();
+            body.getSpace().updateEntityBody(body, target -> material.apply(target, variation));
         }
         boolean stackChanged = !ItemStack.isSameItemSameComponents(dropz$lastStack, stack);
         var pattern = ShapeGenerator.getPattern(level(), stack);

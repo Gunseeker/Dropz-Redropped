@@ -3,6 +3,8 @@ import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.lazurite.dropz.util.ItemStorage;
+import dev.lazurite.dropz.client.ItemEffectRendering;
+import net.minecraft.client.renderer.OutlineBufferSource;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
 import dev.lazurite.rayon.impl.Rayon;
 import dev.lazurite.rayon.impl.bullet.math.Convert;
@@ -34,6 +36,11 @@ abstract class ItemEntityRendererMixin extends EntityRenderer<ItemEntity> {
             at = @At("HEAD"), cancellable = true)
     private void dropz$renderPhysicsItem(ItemEntity item, float yaw, float tickDelta, PoseStack pose,
                                         MultiBufferSource buffers, int light, CallbackInfo callback) {
+        boolean invisible = item.isInvisible();
+        if (invisible && !(buffers instanceof OutlineBufferSource)) {
+            callback.cancel();
+            return;
+        }
         if (!Rayon.isSimulated(item)) {
             return;
         }
@@ -63,11 +70,14 @@ abstract class ItemEntityRendererMixin extends EntityRenderer<ItemEntity> {
                 var translation = model.getTransforms().getTransform(ItemDisplayContext.GROUND).translation;
                 pose.translate(-translation.x(), -translation.y(), -translation.z());
             }
-            itemRenderer.render(stack, ItemDisplayContext.GROUND, false, pose, buffers, light, OverlayTexture.NO_OVERLAY, model);
+            var layers = invisible ? ItemEffectRendering.outlineOnly((OutlineBufferSource) buffers) : buffers;
+            itemRenderer.render(stack, ItemDisplayContext.GROUND, false, pose, layers, light, OverlayTexture.NO_OVERLAY, model);
         } finally {
             pose.popPose();
         }
-        super.render(item, yaw, tickDelta, pose, buffers, light);
+        if (!invisible) {
+            super.render(item, yaw, tickDelta, pose, buffers, light);
+        }
         callback.cancel();
     }
 }

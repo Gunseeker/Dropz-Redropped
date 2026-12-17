@@ -5,6 +5,9 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "common.ItemEntityMixin",
+    "common.ThrownPotionMixin",
+    "common.AreaEffectCloudMixin",
+    "common.access.SpectralArrowAccess",
     "common.PlayerMixin",
     "common.ServerDropInputMixin",
     "common.access.ItemEntityAccess"

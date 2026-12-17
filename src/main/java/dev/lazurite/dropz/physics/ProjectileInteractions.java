@@ -1,6 +1,17 @@
 package dev.lazurite.dropz.physics;
 
 import com.jme3.math.Vector3f;
+import dev.lazurite.dropz.effect.ItemEffectDelivery;
+import dev.lazurite.dropz.mixin.common.access.SpectralArrowAccess;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.projectile.ItemSupplier;
+import net.minecraft.world.entity.projectile.ShulkerBullet;
+import net.minecraft.world.entity.projectile.SpectralArrow;
+import net.minecraft.world.entity.projectile.ThrownPotion;
+import net.minecraft.world.item.alchemy.PotionContents;
+import java.util.List;
 import dev.lazurite.dropz.pickup.ItemTargeting;
 import dev.lazurite.dropz.util.Config;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
@@ -28,6 +39,7 @@ import java.util.WeakHashMap;
 
 /** Observes projectile travel without changing vanilla target selection, damage or flight. */
 public final class ProjectileInteractions {
+    private static final List<MobEffectInstance> SHULKER_EFFECTS = List.of(new MobEffectInstance(MobEffects.LEVITATION, 200));
     private static final Map<Projectile, Flight> FLIGHTS = new WeakHashMap<>();
 
     private ProjectileInteractions() {}
@@ -40,16 +52,21 @@ public final class ProjectileInteractions {
      }
 
     private static void beforeTick(EntityTickEvent.Pre event) {
-        var entity = event.getEntity();
-        if (entity.level().isClientSide() || !Config.gameplay().enableProjectileInteractions()) {
+        if (!(event.getEntity() instanceof Projectile projectile) || projectile.level().isClientSide()) {
             return;
         }
-        // These base families include tridents, spectral arrows and thrown items.
+        var rules = Config.gameplay();
         // Wind charges belong to the exploding family and already use Rayon's explosion path.
-        if (!(entity instanceof AbstractArrow || entity instanceof ThrowableProjectile)) {
+        boolean momentum = rules.enableProjectileInteractions() && (projectile instanceof AbstractArrow || projectile instanceof ThrowableProjectile);
+        boolean effectsAllowed = rules.itemStatusEffects();
+        var flight = FLIGHTS.get(projectile);
+        var effects = effectsAllowed ? effects(projectile, flight) : List.<MobEffectInstance>of();
+        if (!momentum && effects.isEmpty()) {
+            if (flight != null) {
+                FLIGHTS.remove(projectile);
+            }
             return;
         }
-        var projectile = (Projectile) entity;
         var velocity = projectile.getDeltaMovement();
         if (velocity.lengthSqr() < 0.0001) {
             var stopped = FLIGHTS.get(projectile);
@@ -58,7 +75,15 @@ public final class ProjectileInteractions {
             }
             return;
         }
-        var flight = FLIGHTS.computeIfAbsent(projectile, ignored -> new Flight());
+        if (flight == null) {
+            flight = new Flight();
+            FLIGHTS.put(projectile, flight);
+        }
+        flight.momentum = momentum;
+        flight.activeEffects = effects;
+        if (projectile instanceof SpectralArrow && !effects.isEmpty()) {
+            flight.spectralEffects = effects;
+        }
         flight.start = projectile.position();
         flight.velocity = velocity;
         flight.impact = null;
@@ -79,7 +104,7 @@ public final class ProjectileInteractions {
             return;
         }
         var flight = FLIGHTS.get(projectile);
-        if (flight == null || flight.start == null || !Config.gameplay().enableProjectileInteractions()) {
+        if (flight == null || flight.start == null) {
             return;
         }
         if (projectile.isRemoved()) {
@@ -111,10 +136,40 @@ public final class ProjectileInteractions {
             }
             hitIds.add(item.getId());
             if (!flight.previousHits.contains(item.getId())) {
-                transferMomentum(item, hit.surface(), velocityPerSecond, effectiveMass(projectile));
+                if (flight.momentum) {
+                    transferMomentum(item, hit.surface(), velocityPerSecond, effectiveMass(projectile), projectile);
+                }
+                if (!flight.activeEffects.isEmpty()) {
+                    ItemEffectDelivery.apply(item, flight.activeEffects);
+                }
             }
         }
         flight.previousHits = hitIds;
+    }
+
+    private static List<MobEffectInstance> effects(Projectile projectile, Flight flight) {
+        if (projectile instanceof ShulkerBullet) {
+            return SHULKER_EFFECTS;
+        }
+        if (projectile instanceof SpectralArrow) {
+            return flight != null && flight.spectralEffects != null ? flight.spectralEffects
+                    : List.of(new MobEffectInstance(MobEffects.GLOWING, ((SpectralArrowAccess) projectile).dropz$glowingDuration()));
+        }
+        var stack = projectile instanceof AbstractArrow arrow ? arrow.getPickupItemStackOrigin()
+                : projectile instanceof ItemSupplier supplier && !(projectile instanceof ThrownPotion) ? supplier.getItem() : null;
+        var contents = stack == null ? null : stack.get(DataComponents.POTION_CONTENTS);
+        if (contents == null || !contents.hasEffects()) {
+            return List.of();
+        }
+        if (flight != null && flight.contents == contents) {
+            return flight.cachedEffects;
+        }
+        var decoded = ItemEffectDelivery.fromContents(contents, projectile instanceof AbstractArrow ? 8 : 1);
+        if (flight != null) {
+            flight.contents = contents;
+            flight.cachedEffects = decoded;
+        }
+        return decoded;
     }
 
     private static float effectiveMass(Projectile projectile) {
@@ -127,7 +182,7 @@ public final class ProjectileInteractions {
         };
     }
 
-    private static void transferMomentum(ItemEntity item, Vec3 impact, Vec3 velocity, float projectileMass) {
+    private static void transferMomentum(ItemEntity item, Vec3 impact, Vec3 velocity, float projectileMass, Projectile projectile) {
         var body = EntityPhysicsElement.get(item).getRigidBody();
         if (body == null || body.isStatic()) {
             return;
@@ -135,6 +190,9 @@ public final class ProjectileInteractions {
         var direction = Convert.toBullet(velocity.normalize());
         float shotSpeed = (float) velocity.length();
         var contact = Convert.toBullet(impact);
+        float scale = projectile instanceof ThrownTrident ? 1.69f : projectile instanceof AbstractArrow ? 1.5f : 1;
+        float speedLimit = scale > 1 ? 39 : 26;
+        float impulseLimit = scale > 1 ? 110 : 75;
         body.getSpace().updateEntityBody(body, simulated -> {
             float mass = simulated.getMass();
             float closingSpeed = shotSpeed - simulated.getLinearVelocity(new Vector3f()).dot(direction);
@@ -144,7 +202,7 @@ public final class ProjectileInteractions {
             // Effective projectile masses are tuned for game-scale momentum. Reduced
             // mass gives light and heavy drops different responses to the same shot.
             float reducedMass = projectileMass * mass / (projectileMass + mass);
-            float impulseMagnitude = Math.min(Math.min(75, 26 * mass), 1.06f * reducedMass * closingSpeed);
+            float impulseMagnitude = Math.min(Math.min(impulseLimit, speedLimit * mass), 1.06f * scale * reducedMass * closingSpeed);
             var impulse = direction.mult(impulseMagnitude);
             var offset = contact.subtract(simulated.getPhysicsLocation(new Vector3f()));
             if (offset.lengthSquared() > 0.0036f) {
@@ -159,6 +217,11 @@ public final class ProjectileInteractions {
     }
 
     private static final class Flight {
+        private boolean momentum;
+        private PotionContents contents;
+        private List<MobEffectInstance> cachedEffects;
+        private List<MobEffectInstance> spectralEffects;
+        private List<MobEffectInstance> activeEffects;
         private Vec3 start;
         private Vec3 velocity;
         private Vec3 impact;

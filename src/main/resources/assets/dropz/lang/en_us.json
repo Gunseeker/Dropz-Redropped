@@ -33,6 +33,8 @@
   "dropz.config.pickup.disabled.tooltip": "Prevent direct player pickup. Hoppers and mobs can still collect items.",
   "dropz.config.allow_pickup_preferences": "Allow Personal Pickup Modes",
   "dropz.config.allow_pickup_preferences.tooltip": "Host setting. If disabled, all players use automatic pickup.",
+  "dropz.config.item_status_effects": "Item Status Effects",
+  "dropz.config.item_status_effects.tooltip": "Host setting. Potions and supported projectiles can give temporary effects to dropped items.",
   "dropz.config.combine_items": "Combine Items",
   "dropz.config.combine_items.tooltip": "Host setting. Matching stacks may combine when they collide.",
   "dropz.config.buoyancy": "Item Buoyancy",

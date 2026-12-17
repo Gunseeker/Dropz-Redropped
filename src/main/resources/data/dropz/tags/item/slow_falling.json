@@ -1,7 +1,6 @@
 {
   "replace": false,
   "values": [
-    "minecraft:phantom_membrane",
-    "minecraft:elytra"
+    "minecraft:wind_charge"
   ]
 }
