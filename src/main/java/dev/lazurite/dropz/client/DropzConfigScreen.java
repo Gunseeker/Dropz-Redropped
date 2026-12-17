@@ -103,7 +103,10 @@ public final class DropzConfigScreen extends Screen {
     private void pickup() {
         var button = CycleButton.builder((PickupMode mode) -> label("pickup." + mode.id()))
                 .withValues(PickupMode.values()).withInitialValue(pickupMode)
-                .withTooltip(mode -> tooltip("pickup_mode"))
+                .withTooltip(mode -> tooltip(switch (mode) {
+                    case SNEAK_AND_USE, DISABLED -> "pickup." + mode.id();
+                    default -> "pickup_mode";
+                }))
                 .create(left, nextRow(), contentWidth, 20, label("pickup_mode"), (widget, mode) -> pickupMode = mode);
         button.active = allowPersonalPickup || minecraft.getConnection() == null;
         addRenderableWidget(button);

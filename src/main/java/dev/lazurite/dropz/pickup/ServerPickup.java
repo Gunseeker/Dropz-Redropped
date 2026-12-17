@@ -37,7 +37,7 @@ public final class ServerPickup {
     }
 
     public static void request(ServerPlayer player, int itemId) {
-        if (!mode(player).allowsUse() || !player.isAlive() || player.isSpectator()
+        if (!mode(player).allowsUse(player.isShiftKeyDown()) || !player.isAlive() || player.isSpectator()
                 || player.containerMenu != player.inventoryMenu) {
             return;
         }

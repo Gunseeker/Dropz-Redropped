@@ -2,6 +2,7 @@ package dev.lazurite.dropz.gametest;
 
 import dev.lazurite.dropz.Dropz;
 import dev.lazurite.dropz.client.DropzConfigScreen;
+import dev.lazurite.dropz.pickup.PickupMode;
 import dev.lazurite.dropz.util.Config;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
 import net.minecraft.client.Minecraft;
@@ -37,6 +38,16 @@ final class ConfigScreenClientSmoke {
         } else if (phase == 2) {
             if (screen.children().stream().filter(CycleButton.class::isInstance).count() != 2) {
                 throw new IllegalStateException("Pickup settings did not expose personal mode and host permission");
+            }
+            var selector = toggle("pickup_mode");
+            var initial = selector.getValue();
+            var modes = new java.util.HashSet<>();
+            for (var ignored : PickupMode.values()) {
+                modes.add(selector.getValue());
+                selector.onPress();
+            }
+            if (!modes.equals(java.util.Set.of(PickupMode.values())) || selector.getValue() != initial) {
+                throw new IllegalStateException("The pickup selector did not cycle through all six modes");
             }
             button("physics").onPress();
             phase++;

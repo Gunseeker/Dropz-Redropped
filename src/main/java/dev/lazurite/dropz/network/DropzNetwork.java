@@ -41,6 +41,11 @@ public final class DropzNetwork {
                 ServerPickup.setPreference(player, payload.mode());
             }
         });
+        registrar.playToServer(LegacyPickupPreference.TYPE, LegacyPickupPreference.CODEC, (payload, context) -> {
+            if (context.player() instanceof ServerPlayer player) {
+                ServerPickup.setPreference(player, payload.mode().forLegacyServer());
+            }
+        });
         registrar.playToServer(PickupRequest.TYPE, PickupRequest.CODEC, (payload, context) -> {
             if (context.player() instanceof ServerPlayer player) {
                 ServerPickup.request(player, payload.entityId());
@@ -124,12 +129,24 @@ public final class DropzNetwork {
     }
 
     public record PickupPreference(PickupMode mode) implements CustomPacketPayload {
-        public static final Type<PickupPreference> TYPE = new Type<>(id("pickup_preference"));
+        public static final Type<PickupPreference> TYPE = new Type<>(id("pickup_preference_v2"));
         public static final StreamCodec<FriendlyByteBuf, PickupPreference> CODEC = StreamCodec.of(
-                (buf, value) -> buf.writeEnum(value.mode()), buf -> new PickupPreference(buf.readEnum(PickupMode.class)));
+                (buf, value) -> buf.writeUtf(value.mode().id(), 32), buf -> new PickupPreference(PickupMode.fromId(buf.readUtf(32))));
 
         @Override
         public Type<PickupPreference> type() {
+            return TYPE;
+        }
+    }
+
+    public record LegacyPickupPreference(PickupMode mode) implements CustomPacketPayload {
+        public static final Type<LegacyPickupPreference> TYPE = new Type<>(id("pickup_preference"));
+        public static final StreamCodec<FriendlyByteBuf, LegacyPickupPreference> CODEC = StreamCodec.of(
+                (buf, value) -> buf.writeEnum(value.mode().forLegacyServer()),
+                buf -> new LegacyPickupPreference(buf.readEnum(PickupMode.class)));
+
+        @Override
+        public Type<LegacyPickupPreference> type() {
             return TYPE;
         }
     }

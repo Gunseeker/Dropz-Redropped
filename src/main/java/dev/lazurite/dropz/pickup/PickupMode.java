@@ -6,14 +6,20 @@ public enum PickupMode {
     AUTOMATIC,
     SNEAK,
     USE,
-    SNEAK_OR_USE;
+    SNEAK_OR_USE,
+    SNEAK_AND_USE,
+    DISABLED;
 
     public boolean allowsTouch(boolean sneaking) {
         return this == AUTOMATIC || sneaking && (this == SNEAK || this == SNEAK_OR_USE);
     }
 
-    public boolean allowsUse() {
-        return this == USE || this == SNEAK_OR_USE;
+    public boolean allowsUse(boolean sneaking) {
+        return this == USE || this == SNEAK_OR_USE || sneaking && this == SNEAK_AND_USE;
+    }
+
+    public PickupMode forLegacyServer() {
+        return this == SNEAK_AND_USE || this == DISABLED ? AUTOMATIC : this;
     }
 
     public String id() {

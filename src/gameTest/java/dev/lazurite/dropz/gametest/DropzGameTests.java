@@ -648,12 +648,69 @@ public final class DropzGameTests {
                     var either = spawnAt(helper, floor.above(), new ItemStack(Items.COAL, 2), 0.12);
                     player.setShiftKeyDown(false);
                     either.playerTouch(player);
-                    helper.assertTrue(!either.isRemoved() && PickupMode.SNEAK_OR_USE.allowsUse(),
+                    helper.assertTrue(!either.isRemoved() && PickupMode.SNEAK_OR_USE.allowsUse(false),
                             "Combined mode did not preserve both options");
                     player.setShiftKeyDown(true);
                     either.playerTouch(player);
                     helper.assertTrue(either.isRemoved(), "Combined mode rejected crouching pickup");
                     helper.assertValueEqual(player.getInventory().countItem(Items.COAL), 6, "Combined pickup count");
+                    NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
+                    if (ticket) {
+                        world.setChunkForced(chunk.x, chunk.z, false);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 600)
+    public static void validatesCombinedAndDisabledPickupModes(GameTestHelper helper) {
+        var world = helper.getLevel();
+        var floor = new BlockPos(124, 119, -117);
+        var chunk = new ChunkPos(floor);
+        boolean ticket = world.setChunkForced(chunk.x, chunk.z, true);
+        for (int z = -4; z <= 0; z++) {
+            world.setBlockAndUpdate(floor.offset(0, 0, z), Blocks.STONE.defaultBlockState());
+        }
+        var player = new net.neoforged.neoforge.common.util.FakePlayer(world,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzPickupModes"));
+        for (var mode : PickupMode.values()) {
+            helper.assertValueEqual(PickupMode.fromId(mode.id()), mode, "Pickup preference round trip");
+        }
+        helper.assertValueEqual(PickupMode.fromId("right_click"), PickupMode.USE, "Legacy use preference");
+        helper.assertValueEqual(PickupMode.fromId("sneak_or_right_click"), PickupMode.SNEAK_OR_USE, "Legacy either preference");
+        var item = spawnAt(helper, floor.above(), new ItemStack(Items.AMETHYST_SHARD, 3), 0.15);
+        item.setNoPickUpDelay();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(EntityPhysicsElement.get(item).getRigidBody().isInWorld(),
+                        "Pickup fixture body was not initialized"))
+                .thenExecute(() -> {
+                    ServerPickup.setPreference(player, PickupMode.SNEAK_AND_USE);
+                    aimAtItem(player, item, 2.1);
+                    ServerPickup.request(player, item.getId());
+                    helper.assertTrue(!item.isRemoved(), "Use without crouching picked up an item");
+                    player.setShiftKeyDown(true);
+                    item.playerTouch(player);
+                    helper.assertTrue(!item.isRemoved(), "Crouching without Use picked up an item");
+                    ServerPickup.request(player, item.getId());
+                    helper.assertTrue(item.isRemoved(), "Crouching and using together failed");
+                    helper.assertValueEqual(player.getInventory().countItem(Items.AMETHYST_SHARD), 3, "Combined pickup count");
+                })
+                .thenIdle(1)
+                .thenExecute(() -> {
+                    var blocked = spawnAt(helper, floor.above(), new ItemStack(Items.AMETHYST_SHARD, 4), 0.15);
+                    blocked.setNoPickUpDelay();
+                    ServerPickup.setPreference(player, PickupMode.DISABLED);
+                    aimAtItem(player, blocked, 2.1);
+                    blocked.playerTouch(player);
+                    ServerPickup.request(player, blocked.getId());
+                    player.setShiftKeyDown(true);
+                    blocked.playerTouch(player);
+                    ServerPickup.request(player, blocked.getId());
+                    helper.assertTrue(!blocked.isRemoved(), "Disabled mode allowed direct pickup");
+                    var container = new net.minecraft.world.SimpleContainer(5);
+                    helper.assertTrue(net.minecraft.world.level.block.entity.HopperBlockEntity.addItem(container, blocked),
+                            "Disabled player pickup interfered with hopper collection");
+                    helper.assertValueEqual(container.getItem(0).getCount(), 4, "Hopper pickup count");
                     NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
                     if (ticket) {
                         world.setChunkForced(chunk.x, chunk.z, false);
