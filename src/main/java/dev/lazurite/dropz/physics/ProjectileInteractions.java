@@ -97,6 +97,10 @@ public final class ProjectileInteractions {
         if (block.getType() != HitResult.Type.MISS) {
             end = block.getLocation();
         }
+        // An unobstructed segment directly measures travel. A stopped
+        // projectile's clipped segment is shorter than its incoming motion.
+        var velocity = flight.impact == null && !projectile.isRemoved() ? travel : flight.velocity;
+        var velocityPerSecond = velocity.scale(20);
         var hitIds = new HashSet<Integer>();
         double radius = Math.min(0.12, projectile.getBbWidth() * 0.5);
         for (var item : world.getEntitiesOfClass(ItemEntity.class, new AABB(flight.start, end).inflate(2), ItemEntity::isAlive)) {
@@ -107,7 +111,7 @@ public final class ProjectileInteractions {
             }
             hitIds.add(item.getId());
             if (!flight.previousHits.contains(item.getId())) {
-                transferMomentum(item, hit.surface(), flight.velocity.scale(20), effectiveMass(projectile));
+                transferMomentum(item, hit.surface(), velocityPerSecond, effectiveMass(projectile));
             }
         }
         flight.previousHits = hitIds;
@@ -115,10 +119,10 @@ public final class ProjectileInteractions {
 
     private static float effectiveMass(Projectile projectile) {
         return switch (projectile) {
-            case ThrownTrident ignored -> 0.83f;
-            case AbstractArrow ignored -> 0.54f;
-            case ThrownEgg ignored -> 0.18f;
-            case Snowball ignored -> 0.12f;
+            case ThrownTrident ignored -> 1.11f;
+            case AbstractArrow ignored -> 0.84f;
+            case ThrownEgg ignored -> 0.26f;
+            case Snowball ignored -> 0.26f;
             default -> 0.16f;
         };
     }
@@ -140,7 +144,7 @@ public final class ProjectileInteractions {
             // Effective projectile masses are tuned for game-scale momentum. Reduced
             // mass gives light and heavy drops different responses to the same shot.
             float reducedMass = projectileMass * mass / (projectileMass + mass);
-            float impulseMagnitude = Math.min(Math.min(40, 15 * mass), 1.06f * reducedMass * closingSpeed);
+            float impulseMagnitude = Math.min(Math.min(75, 26 * mass), 1.06f * reducedMass * closingSpeed);
             var impulse = direction.mult(impulseMagnitude);
             var offset = contact.subtract(simulated.getPhysicsLocation(new Vector3f()));
             if (offset.lengthSquared() > 0.0036f) {

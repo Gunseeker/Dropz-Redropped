@@ -1325,8 +1325,8 @@ public final class DropzGameTests {
         var world = helper.getLevel();
         var floor = new BlockPos(389, 126, 389);
         var tickets = new java.util.ArrayList<ChunkPos>();
-        for (int x = 0; x <= 10; x++) {
-            for (int z = 0; z <= 10; z++) {
+        for (int x = 0; x <= 38; x++) {
+            for (int z = 0; z <= 13; z++) {
                 var pos = floor.offset(x, 0, z);
                 var chunk = new ChunkPos(pos);
                 if (world.setChunkForced(chunk.x, chunk.z, true)) {
@@ -1584,8 +1584,8 @@ public final class DropzGameTests {
         var world = helper.getLevel();
         var floor = new BlockPos(-251, 112, 222);
         var tickets = new java.util.ArrayList<ChunkPos>();
-        for (int x = -2; x <= 18; x++) {
-            for (int z = 0; z <= 7; z++) {
+        for (int x = -2; x <= 38; x++) {
+            for (int z = 0; z <= 11; z++) {
                 var pos = floor.offset(x, 0, z);
                 var chunk = new ChunkPos(pos);
                 if (world.setChunkForced(chunk.x, chunk.z, true)) {
@@ -1596,8 +1596,9 @@ public final class DropzGameTests {
             }
         }
         var types = java.util.List.of(net.minecraft.world.entity.EntityType.ARROW, net.minecraft.world.entity.EntityType.ARROW,
-                net.minecraft.world.entity.EntityType.TRIDENT, net.minecraft.world.entity.EntityType.SNOWBALL);
-        double[] launch = {3, 1.5, 2.5, 1.5};
+                net.minecraft.world.entity.EntityType.TRIDENT, net.minecraft.world.entity.EntityType.SNOWBALL,
+                net.minecraft.world.entity.EntityType.EGG, net.minecraft.world.entity.EntityType.ARROW);
+        double[] launch = {3, 1.5, 2.5, 1.5, 1.5, 4.2};
         var items = new java.util.ArrayList<ItemEntity>();
         var shots = new java.util.ArrayList<net.minecraft.world.entity.projectile.Projectile>();
         var tag = "dropz_projectile_calibration";
@@ -1641,14 +1642,17 @@ public final class DropzGameTests {
                         helper.assertValueEqual(items.get(i).getItem().getCount(), i + 1, "Impact must conserve the target stack");
                     }
                     org.slf4j.LoggerFactory.getLogger("DropzGameTests").info(
-                            "Projectile calibration (full arrow, half speed arrow, trident, snowball): incoming m/s {}, wool peak m/s {}, travel blocks {}",
+                            "Projectile calibration (full arrow, half speed arrow, trident, snowball, egg, faster arrow): incoming m/s {}, wool peak m/s {}, travel blocks {}",
                             java.util.Arrays.toString(java.util.Arrays.stream(launch).map(speed -> speed * 20).toArray()),
                             java.util.Arrays.toString(peak), java.util.Arrays.toString(distance));
-                    helper.assertTrue(distance[0] > 7 && distance[0] < 13, "Full arrow carried wool " + distance[0] + " blocks");
+                    helper.assertTrue(distance[0] > 13 && distance[0] < 23, "Full arrow carried wool " + distance[0] + " blocks");
+                    helper.assertTrue(distance[3] > 0.42 && distance[3] < 1.3 && Math.abs(distance[3] - distance[4]) < 0.15,
+                            "Snowball and egg travel should be similar and near a block");
                     helper.assertTrue(peak[0] > peak[1] * 1.65 && peak[1] > peak[3] * 2
-                            && peak[2] > peak[0], "Impacts should reflect projectile speed and effective mass");
-                    helper.assertTrue(distance[0] > distance[1] * 2 && distance[1] > distance[3],
-                            "Weaker shots should travel less on the same surface");
+                            && peak[2] > peak[0] * 0.88 && peak[5] > peak[0] * 1.2,
+                            "Impacts should reflect projectile speed and effective mass");
+                    helper.assertTrue(distance[0] > distance[1] * 2 && distance[1] > distance[3]
+                            && distance[5] > distance[0] * 1.2, "Travel should increase with impact speed on the same surface");
                 })
                 .thenExecute(() -> {
                     items.forEach(ItemEntity::discard);
