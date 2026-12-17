@@ -103,8 +103,15 @@ public final class Config {
     public record Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
                            int chargeTickInterval, boolean doItemCombination, boolean doBuoyancy,
                            boolean allowPersonalPickupModes, boolean enableEntityInteractions,
-                           boolean enableProjectileInteractions) {
-        public static final Gameplay DEFAULT = new Gameplay(1, true, true, 5, true, true, true, true, true);
+                           boolean enableProjectileInteractions, boolean specialItemPhysics) {
+        public static final Gameplay DEFAULT = new Gameplay(1, true, true, 5, true, true, true, true, true, true);
+
+        public Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
+                        int chargeTickInterval, boolean doItemCombination, boolean doBuoyancy, boolean allowPersonalPickupModes,
+                        boolean enableEntityInteractions, boolean enableProjectileInteractions) {
+            this(normalDropStrength, enableSneakingThrows, enableChargedThrowing, chargeTickInterval, doItemCombination,
+                    doBuoyancy, allowPersonalPickupModes, enableEntityInteractions, enableProjectileInteractions, true);
+        }
 
         public Gameplay {
             normalDropStrength = Float.isFinite(normalDropStrength)
@@ -126,7 +133,8 @@ public final class Config {
                     readBoolean(config, "doBuoyancy", true),
                     readBoolean(config, "allowPersonalPickupModes", true),
                     readBoolean(config, "enableEntityInteractions", true),
-                    readBoolean(config, "enableProjectileInteractions", true));
+                    readBoolean(config, "enableProjectileInteractions", true),
+                    readBoolean(config, "specialItemPhysics", true));
         }
 
         private void write(JsonObject config) {
@@ -139,6 +147,7 @@ public final class Config {
             config.addProperty("allowPersonalPickupModes", allowPersonalPickupModes);
             config.addProperty("enableEntityInteractions", enableEntityInteractions);
             config.addProperty("enableProjectileInteractions", enableProjectileInteractions);
+            config.addProperty("specialItemPhysics", specialItemPhysics);
         }
     }
 }

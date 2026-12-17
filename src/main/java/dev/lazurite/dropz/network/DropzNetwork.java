@@ -22,6 +22,7 @@ import java.util.Map;
 public final class DropzNetwork {
     private static final Map<ServerPlayer, Config.Gameplay> SENT_RULES = new IdentityHashMap<>();
     private static Config.Gameplay serverRules;
+    private static boolean specialItemPhysics;
     private static java.util.function.Consumer<ChargeLevel> chargeFeedback = ignored -> {};
 
     private DropzNetwork() {}
@@ -30,6 +31,7 @@ public final class DropzNetwork {
         var registrar = event.registrar("1").optional();
         registrar.playToClient(Dropz.Capability.TYPE, Dropz.Capability.CODEC, (payload, context) -> {});
         registrar.playToClient(Rules.TYPE, Rules.CODEC, (payload, context) -> serverRules = payload.settings());
+        registrar.playToClient(ItemPhysics.TYPE, ItemPhysics.CODEC, (payload, context) -> specialItemPhysics = payload.enabled());
         registrar.playToClient(ChargeLevel.TYPE, ChargeLevel.CODEC, (payload, context) -> chargeFeedback.accept(payload));
         registrar.playToServer(ThrowAction.TYPE, ThrowAction.CODEC, (payload, context) -> {
             if (context.player() instanceof ServerPlayer player) {
@@ -68,8 +70,13 @@ public final class DropzNetwork {
         return serverRules;
     }
 
+    public static boolean specialItemPhysics() {
+        return specialItemPhysics;
+    }
+
     public static void clearServerRules() {
         serverRules = null;
+        specialItemPhysics = false;
     }
 
     private static void playerTick(PlayerTickEvent.Post event) {
@@ -81,6 +88,9 @@ public final class DropzNetwork {
         if (SENT_RULES.get(player) != rules) {
             SENT_RULES.put(player, rules);
             PacketDistributor.sendToPlayer(player, new Rules(rules));
+            if (player.connection.hasChannel(ItemPhysics.TYPE)) {
+                PacketDistributor.sendToPlayer(player, new ItemPhysics(rules.specialItemPhysics()));
+            }
         }
     }
 
@@ -158,6 +168,17 @@ public final class DropzNetwork {
 
         @Override
         public Type<PickupRequest> type() {
+            return TYPE;
+        }
+    }
+
+    public record ItemPhysics(boolean enabled) implements CustomPacketPayload {
+        public static final Type<ItemPhysics> TYPE = new Type<>(id("special_item_physics"));
+        public static final StreamCodec<FriendlyByteBuf, ItemPhysics> CODEC = StreamCodec.of(
+                (buf, value) -> buf.writeBoolean(value.enabled()), buf -> new ItemPhysics(buf.readBoolean()));
+
+        @Override
+        public Type<ItemPhysics> type() {
             return TYPE;
         }
     }

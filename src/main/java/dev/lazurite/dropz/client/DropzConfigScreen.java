@@ -32,6 +32,7 @@ public final class DropzConfigScreen extends Screen {
     private boolean allowPersonalPickup;
     private boolean entityInteractions;
     private boolean projectileInteractions;
+    private boolean specialItemPhysics;
 
     private boolean showCharge;
     private boolean chargeSounds;
@@ -121,6 +122,7 @@ public final class DropzConfigScreen extends Screen {
         toggle("buoyancy", buoyancy, editGameplay, value -> buoyancy = value);
         toggle("entity_interactions", entityInteractions, editGameplay, value -> entityInteractions = value);
         toggle("projectile_interactions", projectileInteractions, editGameplay, value -> projectileInteractions = value);
+        toggle("special_item_physics", specialItemPhysics, editGameplay, value -> specialItemPhysics = value);
     }
 
     private void toggle(String key, boolean current, boolean enabled, java.util.function.Consumer<Boolean> onChange) {
@@ -185,6 +187,7 @@ public final class DropzConfigScreen extends Screen {
                     buoyancy = gameplay.doBuoyancy();
                     entityInteractions = gameplay.enableEntityInteractions();
                     projectileInteractions = gameplay.enableProjectileInteractions();
+                    specialItemPhysics = gameplay.specialItemPhysics();
                 }
             }
         }
@@ -194,7 +197,7 @@ public final class DropzConfigScreen extends Screen {
 
     private void save() {
         if (editGameplay && !Config.save(new Config.Gameplay(normalStrength, sneakingThrows, chargedThrowing, chargeInterval,
-                mergeItems, buoyancy, allowPersonalPickup, entityInteractions, projectileInteractions))) {
+                mergeItems, buoyancy, allowPersonalPickup, entityInteractions, projectileInteractions, specialItemPhysics))) {
             saveFailed = true;
             return;
         }
@@ -215,6 +218,7 @@ public final class DropzConfigScreen extends Screen {
         allowPersonalPickup = value.allowPersonalPickupModes();
         entityInteractions = value.enableEntityInteractions();
         projectileInteractions = value.enableProjectileInteractions();
+        specialItemPhysics = editGameplay ? value.specialItemPhysics() : DropzNetwork.specialItemPhysics();
     }
 
     private void setPreferences(ClientConfig.Preferences value) {

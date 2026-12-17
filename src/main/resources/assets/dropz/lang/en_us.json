@@ -1,5 +1,6 @@
 {
-  "dropz.config.title": "Dropz: Redropped Settings",
+  "dropz.config.special_item_physics": "Special Item Physics",
+  "dropz.config.special_item_physics.tooltip": "Host setting. Give selected dropped items slippery, bouncy, or slow-falling properties.",  "dropz.config.title": "Dropz: Redropped Settings",
   "dropz.config.open": "Dropz Settings",
   "dropz.config.throwing": "Throwing",
   "dropz.config.pickup": "Pickup",

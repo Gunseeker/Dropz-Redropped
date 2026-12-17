@@ -1,8 +1,13 @@
 package dev.lazurite.dropz.mixin.common;
 import com.jme3.bounding.BoundingBox;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.jme3.math.Vector3f;
 import dev.lazurite.dropz.Dropz;
 import dev.lazurite.dropz.physics.ShapeGenerator;
+import dev.lazurite.dropz.physics.ItemPhysicsMaterial;
+import dev.lazurite.dropz.network.DropzNetwork;
+import dev.lazurite.dropz.util.Config;
 import dev.lazurite.dropz.pickup.ServerPickup;
 import net.minecraft.world.entity.player.Player;
 import dev.lazurite.dropz.util.ItemStorage;
@@ -14,6 +19,10 @@ import dev.lazurite.rayon.impl.bullet.collision.space.MinecraftSpace;
 import dev.lazurite.rayon.impl.bullet.math.Convert;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -30,14 +39,134 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
     @Unique private boolean dropz$buoyant;
     @Unique private boolean dropz$lavaResistant;
     @Unique private ModelPattern dropz$pattern;
+    @Unique private ItemPhysicsMaterial dropz$material;
     @Unique private ItemStack dropz$lastStack = ItemStack.EMPTY;
     @Unique private BoundingBox dropz$box;
     @Unique private int dropz$dryTicks = 4;
+    @Unique private boolean dropz$internalMotion;
+    @Unique private BlockPos dropz$support;
 
     @Shadow public abstract ItemStack getItem();
 
     private ItemEntityMixin(EntityType<?> type, Level level) {
         super(type, level);
+    }
+
+    @Override
+    public void syncPhysicsFrame(Vec3 position, Vec3 velocity) {
+        absMoveTo(position.x, position.y, position.z);
+        var body = dropz$body;
+        if (body != null) {
+            setBoundingBox(body.getCurrentMinecraftBoundingBox());
+            dropz$publishVelocity(velocity);
+        }
+    }
+
+    @Override
+    public void onVanillaVelocityChange(Vec3 previous, Vec3 velocity) {
+        if (dropz$internalMotion || level().isClientSide() || dropz$body == null || !dropz$body.isInWorld()) {
+            return;
+        }
+        var delta = velocity.subtract(previous);
+        if (delta.lengthSqr() > 1.0e-10 && Double.isFinite(delta.lengthSqr())) {
+            var change = Convert.toBullet(delta.scale(20 * Math.min(1, 2.0 / delta.length())));
+            dropz$body.getSpace().updateEntityBody(dropz$body, body -> {
+                body.setLinearVelocity(body.getLinearVelocity(new Vector3f()).addLocal(change));
+                body.activate();
+            });
+        }
+    }
+
+    @Override
+    public void onVanillaMove(MoverType type, Vec3 movement) {
+        if (dropz$internalMotion || type == MoverType.PISTON || level().isClientSide()
+                || dropz$body == null || !dropz$body.isInWorld()) {
+            return;
+        }
+        double length = movement.length();
+        if (length > 1.0e-6 && Double.isFinite(length)) {
+            var direction = Convert.toBullet(movement.scale(1 / length));
+            float requestedSpeed = (float) Math.min(40, 20 * length);
+            dropz$body.getSpace().updateEntityBody(dropz$body, body -> {
+                float gain = requestedSpeed - body.getLinearVelocity(new Vector3f()).dot(direction);
+                if (gain > 0) {
+                    body.applyCentralImpulse(direction.mult(gain * body.getMass()));
+                    body.activate();
+                }
+            });
+        }
+    }
+
+    @WrapMethod(method = "tick")
+    private void dropz$tickWithPhysics(Operation<Void> tick) {
+        var body = dropz$body;
+        if (body == null || !body.isInWorld()) {
+            tick.call();
+            return;
+        }
+
+        // Vanilla keeps its item tick, damage, age and stack ownership. Ignore
+        // the temporary velocities computed by its parallel movement branch.
+        var velocity = getDeltaMovement();
+        dropz$internalMotion = true;
+        try {
+            tick.call();
+        } finally {
+            setDeltaMovement(velocity);
+            dropz$internalMotion = false;
+        }
+        if (isAlive() && (!body.isActive() ? (tickCount + getId()) % 4 == 0 : true)) {
+            dropz$dispatchPhysicalBlockContacts();
+        }
+    }
+
+    @Unique
+    private void dropz$publishVelocity(Vec3 velocity) {
+        boolean previous = dropz$internalMotion;
+        dropz$internalMotion = true;
+        try {
+            setDeltaMovement(velocity);
+        } finally {
+            dropz$internalMotion = previous;
+        }
+    }
+
+    @Unique
+    private void dropz$dispatchPhysicalBlockContacts() {
+        var box = getBoundingBox().deflate(1.0e-7);
+        var foot = new AABB(box.minX, box.minY - 0.04, box.minZ, box.maxX, box.minY + 0.005, box.maxZ);
+        var level = level();
+        var support = getDeltaMovement().y > 0.035 || !level.hasChunkAt(BlockPos.containing(getX(), foot.minY, getZ()))
+                ? null : level.findSupportingBlock(this, foot).orElse(null);
+        var previous = dropz$support;
+        dropz$support = support;
+        if (support != null || onGround()) {
+            setOnGround(support != null);
+            mainSupportingBlockPos = java.util.Optional.ofNullable(support);
+        }
+        if (level.isClientSide()) {
+            return;
+        }
+        tryCheckInsideBlocks();
+        if (support != null && isAlive()) {
+            var state = level.getBlockState(support);
+            var block = state.getBlock();
+            if (!new AABB(support).intersects(box) && (!support.equals(previous) || (tickCount + getId()) % 4 == 0)) {
+                // Restore the vanilla landing hook for machines with a full-height
+                // collision shape. Bullet has already solved the landing velocity.
+                dropz$internalMotion = true;
+                var velocity = getDeltaMovement();
+                try {
+                    block.updateEntityAfterFallOn(level, this);
+                } finally {
+                    setDeltaMovement(velocity);
+                    dropz$internalMotion = false;
+                }
+            }
+            if (isAlive()) {
+                block.stepOn(level, support, state, this);
+            }
+        }
     }
 
     @Override
@@ -75,6 +204,8 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             // immersion even when they use very small or very large render models.
             body.setWaterDisplacementVolume(body.getMass() / 550f);
             body.setSleepingThresholds(0.06f, 0.12f);
+            dropz$material = dropz$material(stack);
+            dropz$material.apply(body);
             dropz$buoyant = dropz$buoyancyEnabled();
             dropz$lavaResistant = fireImmune();
             body.setLavaPhysicsEnabled(dropz$lavaResistant);
@@ -90,6 +221,12 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
     @Unique
     private boolean dropz$buoyancyEnabled() {
         return Dropz.rules(level()).doBuoyancy();
+    }
+
+    @Unique
+    private ItemPhysicsMaterial dropz$material(ItemStack stack) {
+        boolean enabled = level().isClientSide() ? DropzNetwork.specialItemPhysics() : Config.gameplay().specialItemPhysics();
+        return ItemPhysicsMaterial.forStack(stack, enabled);
     }
 
     @Override
@@ -159,6 +296,11 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             });
         }
 
+        var material = dropz$material(stack);
+        if (material != dropz$material) {
+            dropz$material = material;
+            body.getSpace().updateEntityBody(body, material::apply);
+        }
         boolean stackChanged = !ItemStack.isSameItemSameComponents(dropz$lastStack, stack);
         var pattern = ShapeGenerator.getPattern(level(), stack);
         if (!stackChanged && pattern == dropz$pattern) {
