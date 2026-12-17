@@ -121,8 +121,8 @@ public final class ProjectileInteractions {
         return switch (projectile) {
             case ThrownTrident ignored -> 1.11f;
             case AbstractArrow ignored -> 0.84f;
-            case ThrownEgg ignored -> 0.26f;
-            case Snowball ignored -> 0.26f;
+            case ThrownEgg ignored -> 0.8f;
+            case Snowball ignored -> 0.8f;
             default -> 0.16f;
         };
     }

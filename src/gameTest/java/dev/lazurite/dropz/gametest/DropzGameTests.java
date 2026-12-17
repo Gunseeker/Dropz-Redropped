@@ -1990,9 +1990,10 @@ public final class DropzGameTests {
                             java.util.Arrays.toString(java.util.Arrays.stream(launch).map(speed -> speed * 20).toArray()),
                             java.util.Arrays.toString(peak), java.util.Arrays.toString(distance));
                     helper.assertTrue(distance[0] > 13 && distance[0] < 23, "Full arrow carried wool " + distance[0] + " blocks");
-                    helper.assertTrue(distance[3] > 0.42 && distance[3] < 1.3 && Math.abs(distance[3] - distance[4]) < 0.15,
-                            "Snowball and egg travel should be similar and near a block");
-                    helper.assertTrue(peak[0] > peak[1] * 1.65 && peak[1] > peak[3] * 2
+                    helper.assertTrue(distance[3] > 2.7 && distance[3] < 4.8 && distance[4] > 2.7 && distance[4] < 4.8
+                            && Math.abs(peak[3] - peak[4]) < 0.25,
+                            "Snowballs and eggs should transfer equivalent momentum and move wool about 3 to 4 blocks");
+                    helper.assertTrue(peak[0] > peak[1] * 1.65 && peak[0] > peak[3] * 1.65
                             && peak[2] > peak[0] * 0.88 && peak[5] > peak[0] * 1.2,
                             "Impacts should reflect projectile speed and effective mass");
                     helper.assertTrue(distance[0] > distance[1] * 2 && distance[1] > distance[3]
