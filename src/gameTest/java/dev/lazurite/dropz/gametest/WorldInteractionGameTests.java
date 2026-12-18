@@ -47,6 +47,9 @@ public final class WorldInteractionGameTests {
         var fence = pos.east(6).above();
         level.setBlockAndUpdate(fence, Blocks.OAK_FENCE.defaultBlockState());
         var leash = (Leashable) item;
+        var restored = new ItemEntity[1];
+        var movedToAnotherDimension = new ItemEntity[1];
+        var originalKnot = new net.minecraft.world.entity.Entity[1];
         helper.startSequence().thenWaitUntil(() -> helper.assertTrue(body(item).isInWorld(), "Lead probe must have a body"))
                 .thenExecute(() -> {
                     ItemLeashes.interact(player, item, InteractionHand.MAIN_HAND);
@@ -62,14 +65,50 @@ public final class WorldInteractionGameTests {
                 .thenExecute(() -> {
                     var data = item.saveWithoutId(new net.minecraft.nbt.CompoundTag());
                     helper.assertTrue(data.contains(Leashable.LEASH_TAG), "The item must save its vanilla knot reference");
-                    var knot = leash.getLeashHolder();
-                    ItemLeashes.detach(item);
-                    ItemLeashes.detach(item);
+                    originalKnot[0] = leash.getLeashHolder();
+                    // Model an unloaded item returning from its saved entity snapshot.
+                    item.setRemoved(net.minecraft.world.entity.Entity.RemovalReason.UNLOADED_TO_CHUNK);
+                    restored[0] = net.minecraft.world.entity.EntityType.ITEM.create(level);
+                    restored[0].load(data);
+                    helper.assertTrue(ItemLeashes.restricted(restored[0]) && level.addFreshEntity(restored[0]),
+                            "Reloaded lead ownership must be present before the first tick");
+                }).thenWaitUntil(() -> helper.assertTrue(((Leashable) restored[0]).getLeashHolder() == originalKnot[0],
+                        "Saved knot position must reconnect to the same vanilla knot"))
+                .thenExecute(() -> {
+                    var data = restored[0].saveWithoutId(new net.minecraft.nbt.CompoundTag());
+                    ItemLeashes.detach(restored[0]);
+                    ItemLeashes.detach(restored[0]);
                     var leads = level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(12), drop -> drop.getItem().is(Items.LEAD));
                     helper.assertTrue(leads.size() == 1 && leads.getFirst().getItem().getCount() == 1
-                                    && !ItemLeashes.restricted(item), "Detaching must release exactly one lead");
+                                    && !ItemLeashes.restricted(restored[0]) && !restored[0].hasPickUpDelay(),
+                            "Detaching must restore pickup and release one lead");
                     leads.getFirst().discard();
-                    knot.discard();
+                    restored[0].discard();
+                    // Reproduce vanilla's transfer cleanup after it saves the source entity.
+                    data.putUUID("UUID", UUID.randomUUID());
+                    var source = net.minecraft.world.entity.EntityType.ITEM.create(level);
+                    source.load(data);
+                    helper.assertTrue(level.addFreshEntity(source), "Transfer source must be registered");
+                    source.setRemoved(net.minecraft.world.entity.Entity.RemovalReason.CHANGED_DIMENSION);
+                    ((Leashable) source).dropLeash(true, false);
+                    helper.assertTrue(level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(12),
+                            drop -> drop.getItem().is(Items.LEAD)).isEmpty(), "The source must not release a second lead");
+                    // Model the destination loading the snapshot beside a fence at the same coordinates.
+                    data.putUUID("UUID", UUID.randomUUID());
+                    data.putString("DropzLeashDimension", "minecraft:the_nether");
+                    movedToAnotherDimension[0] = net.minecraft.world.entity.EntityType.ITEM.create(level);
+                    movedToAnotherDimension[0].load(data);
+                    helper.assertTrue(level.addFreshEntity(movedToAnotherDimension[0]), "Transferred item must spawn");
+                }).thenWaitUntil(() -> helper.assertTrue(!ItemLeashes.restricted(movedToAnotherDimension[0]),
+                        "A knot reference from another dimension must be cleared"))
+                .thenExecute(() -> {
+                    var leads = level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(12), drop -> drop.getItem().is(Items.LEAD));
+                    helper.assertTrue(leads.size() == 1 && leads.getFirst().getItem().getCount() == 1
+                                    && !movedToAnotherDimension[0].hasPickUpDelay(),
+                            "A dimension transfer must restore pickup and release only the consumed lead");
+                    leads.getFirst().discard();
+                    movedToAnotherDimension[0].discard();
+                    originalKnot[0].discard();
                     player.discard();
                     fixture.close();
                 }).thenSucceed();

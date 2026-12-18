@@ -57,6 +57,7 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
     @Unique private volatile ItemImpacts.Intent dropz$intent;
     @Unique private Leashable.LeashData dropz$leashData;
     @Unique private boolean dropz$leadRecoverable;
+    @Unique private boolean dropz$breakLeashOnTick;
     @Unique private List<EmbeddedArrows.Attachment> dropz$arrows;
     @Unique private Player dropz$arrowCollector;
     @Unique private boolean dropz$damageRemoval;
@@ -117,8 +118,13 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
 
     @Override
     public void dropLeash(boolean send, boolean drop) {
-        if (level().isClientSide()) setLeashData(null);
-        else ItemLeashes.detach((ItemEntity) (Object) this);
+        if (level().isClientSide() || getRemovalReason() == RemovalReason.CHANGED_DIMENSION) {
+            // Vanilla has already copied the saved lead to the destination entity.
+            setLeashData(null);
+            dropz$leadRecoverable = false;
+        } else {
+            ItemLeashes.detach((ItemEntity) (Object) this);
+        }
     }
 
     @Override
@@ -255,6 +261,7 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
         if (dropz$leashData != null) {
             writeLeashData(tag, dropz$leashData);
             tag.putBoolean("DropzLeadRecoverable", dropz$leadRecoverable);
+            tag.putString("DropzLeashDimension", level().dimension().location().toString());
             tag.putInt("DropzLeadPickupDelay", dropz$pickupBeforeLeash);
         }
         if (dropz$effects != null) {
@@ -270,6 +277,8 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             setLeashData(readLeashData(tag));
             if (tag.contains("DropzLeadPickupDelay")) dropz$pickupBeforeLeash = tag.getInt("DropzLeadPickupDelay");
             dropz$leadRecoverable = tag.getBoolean("DropzLeadRecoverable");
+            dropz$breakLeashOnTick = tag.contains("DropzLeashDimension")
+                    && !tag.getString("DropzLeashDimension").equals(level().dimension().location().toString());
         }
     }
 
@@ -531,7 +540,15 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void dropz$checkWaterEntry(CallbackInfo callback) {
-        if (dropz$leashData != null && level() instanceof ServerLevel server) ItemLeashes.tick((ItemEntity) (Object) this, server);
+        if (dropz$leashData != null && level() instanceof ServerLevel server) {
+            var item = (ItemEntity) (Object) this;
+            if (dropz$breakLeashOnTick) {
+                dropz$breakLeashOnTick = false;
+                ItemLeashes.detach(item);
+            } else {
+                ItemLeashes.tick(item, server);
+            }
+        }
         if (dropz$intent != null && level().getGameTime() >= dropz$intent.expires()) dropz$intent = null;
         var body = dropz$body;
         if (body == null || !body.isInWorld() || !Dropz.isEnabled(level())) {
