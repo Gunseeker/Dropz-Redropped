@@ -35,6 +35,7 @@ public record ItemPhysicsMaterial(int properties) {
 
     public static void onTagsUpdated(TagsUpdatedEvent event) {
         CACHE.clear();
+        ItemMass.invalidateTags();
         REVISION.incrementAndGet();
     }
 

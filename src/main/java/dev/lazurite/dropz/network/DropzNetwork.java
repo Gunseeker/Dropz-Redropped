@@ -25,6 +25,7 @@ public final class DropzNetwork {
     private static boolean specialItemPhysics;
     private static boolean itemStatusEffects;
     private static int impactRules;
+    private static Config.Extensions extensionRules = Config.Extensions.DEFAULT;
     private static java.util.function.Consumer<ChargeLevel> chargeFeedback = ignored -> {};
 
     private DropzNetwork() {}
@@ -32,6 +33,7 @@ public final class DropzNetwork {
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1").optional();
         ItemEffectNetworking.register(registrar);
+        registrar.playToClient(ExtensionRules.TYPE, ExtensionRules.CODEC, (payload, context) -> extensionRules = payload.settings());
         EmbeddedArrowNetworking.register(registrar);
         registrar.playToClient(ImpactRules.TYPE, ImpactRules.CODEC, (payload, context) -> impactRules = payload.flags());
         registrar.playToClient(ItemEffectRules.TYPE, ItemEffectRules.CODEC, (payload, context) -> itemStatusEffects = payload.enabled());
@@ -89,7 +91,10 @@ public final class DropzNetwork {
 
     public static boolean redstoneInteractions() { return (impactRules & 2) != 0; }
 
+    public static Config.Extensions extensionRules() { return extensionRules; }
+
     public static void clearServerRules() {
+        extensionRules = Config.Extensions.DEFAULT;
         serverRules = null;
         specialItemPhysics = false;
         itemStatusEffects = false;
@@ -105,6 +110,9 @@ public final class DropzNetwork {
         if (SENT_RULES.get(player) != rules) {
             SENT_RULES.put(player, rules);
             PacketDistributor.sendToPlayer(player, new Rules(rules));
+            if (player.connection.hasChannel(ExtensionRules.TYPE)) {
+                PacketDistributor.sendToPlayer(player, new ExtensionRules(rules.extensions()));
+            }
             if (player.connection.hasChannel(ImpactRules.TYPE)) {
                 PacketDistributor.sendToPlayer(player, new ImpactRules((rules.projectileInterception() ? 1 : 0) | (rules.redstoneInteractions() ? 2 : 0)));
             }
@@ -191,6 +199,30 @@ public final class DropzNetwork {
 
         @Override
         public Type<PickupRequest> type() {
+            return TYPE;
+        }
+    }
+
+    public record ExtensionRules(Config.Extensions settings) implements CustomPacketPayload {
+        public static final Type<ExtensionRules> TYPE = new Type<>(id("extended_physics_rules"));
+        public static final StreamCodec<FriendlyByteBuf, ExtensionRules> CODEC = StreamCodec.of(
+                (buf, payload) -> {
+                    var settings = payload.settings();
+                    buf.writeBoolean(settings.variableItemMass());
+                    buf.writeBoolean(settings.massBasedWaterBuoyancy());
+                    buf.writeBoolean(settings.massBasedLavaBuoyancy());
+                    buf.writeFloat(settings.slowMotionSpeed());
+                    buf.writeBoolean(settings.thrownItemKnockback());
+                    buf.writeBoolean(settings.itemPunching());
+                    buf.writeBoolean(settings.itemLeashing());
+                    buf.writeBoolean(settings.dispenserLaunching());
+                    buf.writeFloat(settings.dispenserLaunchStrength());
+                },
+                buf -> new ExtensionRules(new Config.Extensions(buf.readBoolean(), buf.readBoolean(), buf.readBoolean(),
+                        buf.readFloat(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readFloat())));
+
+        @Override
+        public Type<ExtensionRules> type() {
             return TYPE;
         }
     }

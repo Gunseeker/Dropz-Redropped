@@ -114,11 +114,42 @@ public final class Config {
         return fallback;
     }
 
+    public record Extensions(boolean variableItemMass, boolean massBasedWaterBuoyancy, boolean massBasedLavaBuoyancy,
+                             float slowMotionSpeed, boolean thrownItemKnockback, boolean itemPunching,
+                             boolean itemLeashing, boolean dispenserLaunching, float dispenserLaunchStrength) {
+        public static final Extensions DEFAULT = new Extensions(true, true, true, 0.5f, true, true, true, true, 1.2f);
+
+        public Extensions {
+            slowMotionSpeed = Float.isFinite(slowMotionSpeed) ? Mth.clamp(slowMotionSpeed, 0.25f, 1f) : 0.5f;
+            dispenserLaunchStrength = Float.isFinite(dispenserLaunchStrength) ? Mth.clamp(dispenserLaunchStrength, 0.2f, 2.5f) : 1.2f;
+        }
+
+        private static Extensions read(JsonObject json) {
+            return new Extensions(readBoolean(json, "variableItemMass", true),
+                    readBoolean(json, "massBasedWaterBuoyancy", true), readBoolean(json, "massBasedLavaBuoyancy", true),
+                    readNumber(json, "slowMotionSpeed", 0.5f), readBoolean(json, "thrownItemKnockback", true),
+                    readBoolean(json, "itemPunching", true), readBoolean(json, "itemLeashing", true),
+                    readBoolean(json, "dispenserLaunching", true), readNumber(json, "dispenserLaunchStrength", 1.2f));
+        }
+
+        private void write(JsonObject json) {
+            json.addProperty("variableItemMass", variableItemMass);
+            json.addProperty("massBasedWaterBuoyancy", massBasedWaterBuoyancy);
+            json.addProperty("massBasedLavaBuoyancy", massBasedLavaBuoyancy);
+            json.addProperty("slowMotionSpeed", slowMotionSpeed);
+            json.addProperty("thrownItemKnockback", thrownItemKnockback);
+            json.addProperty("itemPunching", itemPunching);
+            json.addProperty("itemLeashing", itemLeashing);
+            json.addProperty("dispenserLaunching", dispenserLaunching);
+            json.addProperty("dispenserLaunchStrength", dispenserLaunchStrength);
+        }
+    }
+
     public record Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
                            int chargeTickInterval, boolean doItemCombination, boolean doBuoyancy,
                            boolean allowPersonalPickupModes, boolean enableEntityInteractions,
                            boolean enableProjectileInteractions, boolean specialItemPhysics, boolean itemStatusEffects,
-                           boolean projectileInterception, boolean redstoneInteractions) {
+                           boolean projectileInterception, boolean redstoneInteractions, Extensions extensions) {
         public static final Gameplay DEFAULT = new Gameplay(1, true, true, 5, true, true, true, true, true, true);
 
         public Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
@@ -143,6 +174,15 @@ public final class Config {
                     specialItemPhysics, itemStatusEffects, true, true);
         }
 
+        public Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
+                        int chargeTickInterval, boolean doItemCombination, boolean doBuoyancy, boolean allowPersonalPickupModes,
+                        boolean enableEntityInteractions, boolean enableProjectileInteractions, boolean specialItemPhysics,
+                        boolean itemStatusEffects, boolean projectileInterception, boolean redstoneInteractions) {
+            this(normalDropStrength, enableSneakingThrows, enableChargedThrowing, chargeTickInterval, doItemCombination,
+                    doBuoyancy, allowPersonalPickupModes, enableEntityInteractions, enableProjectileInteractions, specialItemPhysics,
+                    itemStatusEffects, projectileInterception, redstoneInteractions, Extensions.DEFAULT);
+        }
+
         public Gameplay {
             normalDropStrength = Float.isFinite(normalDropStrength)
                     ? Mth.clamp(normalDropStrength, MIN_DROP_STRENGTH, MAX_DROP_STRENGTH) : 1;
@@ -165,7 +205,7 @@ public final class Config {
                     readBoolean(config, "enableEntityInteractions", true),
                     readBoolean(config, "enableProjectileInteractions", true),
                     readBoolean(config, "specialItemPhysics", true), readBoolean(config, "itemStatusEffects", true),
-                    readBoolean(config, "projectileInterception", true), readBoolean(config, "redstoneInteractions", true));
+                    readBoolean(config, "projectileInterception", true), readBoolean(config, "redstoneInteractions", true), Extensions.read(config));
         }
 
         private void write(JsonObject config) {
@@ -182,6 +222,7 @@ public final class Config {
             config.addProperty("itemStatusEffects", itemStatusEffects);
             config.addProperty("projectileInterception", projectileInterception);
             config.addProperty("redstoneInteractions", redstoneInteractions);
+            extensions.write(config);
         }
     }
 }

@@ -16,6 +16,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import dev.lazurite.dropz.physics.ShapeGenerator;
 import dev.lazurite.dropz.physics.ItemPhysicsMaterial;
+import dev.lazurite.dropz.physics.ItemMass;
 import dev.lazurite.dropz.network.DropzNetwork;
 import dev.lazurite.dropz.util.Config;
 import dev.lazurite.dropz.pickup.ServerPickup;
@@ -34,6 +35,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
@@ -60,6 +62,10 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
     @Unique private ModelPattern dropz$pattern;
     @Unique private int dropz$itemModelRevision;
     @Unique private ItemPhysicsMaterial dropz$material;
+    @Unique private ItemMass dropz$mass;
+    @Unique private Item dropz$massItem;
+    @Unique private int dropz$massRevision;
+    @Unique private boolean dropz$variableMass;
     @Unique private net.minecraft.world.item.Item dropz$materialItem;
     @Unique private int dropz$materialRevision = -1;
     @Unique private boolean dropz$specialMaterials;
@@ -374,7 +380,8 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             dropz$itemModelRevision = space.getModelPatterns().getItemRevision();
             dropz$pattern = ShapeGenerator.getPattern(level(), stack);
             dropz$box = ShapeGenerator.bounds(dropz$pattern);
-            var body = new EntityRigidBody(this, space, ShapeGenerator.shape(stack, dropz$box), 2.5f, 0.25f, 1.0f, 0.5f);
+            dropz$mass = dropz$resolveMass(stack);
+            var body = new EntityRigidBody(this, space, ShapeGenerator.shape(stack, dropz$box), dropz$mass.mass(), 0.25f, 1.0f, 0.5f);
             // The contact model can be paper-thin. Keep floating items at a consistent
             // immersion even when they use very small or very large render models.
             body.setWaterDisplacementVolume(body.getMass() / 550f);
@@ -394,6 +401,20 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             dropz$body = body;
         }
         return dropz$body;
+    }
+
+    @Unique
+    private ItemMass dropz$resolveMass(ItemStack stack) {
+        var settings = level().isClientSide() ? DropzNetwork.extensionRules() : Config.gameplay().extensions();
+        var item = stack.getItem();
+        int revision = ItemPhysicsMaterial.revision();
+        if (item == dropz$massItem && revision == dropz$massRevision && settings.variableItemMass() == dropz$variableMass) {
+            return dropz$mass;
+        }
+        dropz$massItem = item;
+        dropz$massRevision = revision;
+        dropz$variableMass = settings.variableItemMass();
+        return ItemMass.forStack(stack, dropz$variableMass);
     }
 
     @Unique
@@ -485,6 +506,15 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             });
         }
 
+        var mass = dropz$resolveMass(stack);
+        if (mass != dropz$mass) {
+            dropz$mass = mass;
+            body.getSpace().updateEntityBody(body, target -> {
+                target.setMass(mass.mass());
+                target.setWaterDisplacementVolume(mass.mass() / 550f);
+                target.activate();
+            });
+        }
         var material = dropz$material(stack);
         if (material != dropz$material) {
             dropz$material = material;

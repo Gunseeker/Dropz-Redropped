@@ -126,7 +126,7 @@ tasks.named('processResources', ProcessResources) {
 }
 
 tasks.named('processGameTestResources', ProcessResources) {
-    def testedVersion = baselinePackage.isPresent() ? '1.5.0-alpha' : mod_version
+    def testedVersion = baselinePackage.isPresent() ? '1.6.0-alpha' : mod_version
     inputs.property('tested_mod_version', testedVersion)
     for (namespace in ['dropz_perf', 'dropz_weapon']) {
         from('src/gameTest/resources/data/dropz_test/structure') { into "data/${namespace}/structure" }
