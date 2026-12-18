@@ -69,17 +69,26 @@ public final class InteractionGameTests {
                 .thenExecute(area::close).thenSucceed();
     }
 
-    @GameTest(template = "empty", timeoutTicks = 450)
+    @GameTest(template = "empty", batch = "arrow_ordering", timeoutTicks = 450)
     public static void closestDropShieldsEntityAndRecoversOneArrow(GameTestHelper helper) {
-        var origin = new BlockPos(1110, 144, -688);
+        // Keep the lane above the other fixtures and their moving drops.
+        var origin = new BlockPos(1110, 260, -688);
         var area = new MaterialGameTests.Fixture(helper, origin, "arrow_ordering");
-        for (int x = -1; x <= 8; x++) area.floor(origin.east(x), Blocks.STONE);
+        var level = helper.getLevel();
+        for (int x = -1; x <= 8; x++) {
+            var floor = origin.east(x);
+            area.floor(floor, Blocks.STONE);
+            for (int z = -1; z <= 1; z++) {
+                for (int y = 1; y <= 3; y++) level.removeBlock(floor.offset(0, y, z), false);
+            }
+        }
         var near = area.drop(origin.east(2), Items.STONE, 1.35);
         var far = area.drop(origin.east(4), Items.POLISHED_ANDESITE, 1.35);
-        var level = helper.getLevel();
+        var lane = new AABB(origin.west(2)).expandTowards(11, 3, 0).inflate(1);
         area.cleanOldDrops();
-        level.getEntitiesOfClass(net.minecraft.world.entity.animal.Pig.class, new AABB(origin).inflate(8)).forEach(pig -> pig.discard());
-        level.getEntitiesOfClass(ItemEntity.class, new AABB(origin).inflate(8), item -> item.getItem().is(Items.ARROW)).forEach(ItemEntity::discard);
+        level.getEntitiesOfClass(net.minecraft.world.entity.Entity.class, lane,
+                entity -> entity != near && entity != far && !(entity instanceof net.minecraft.world.entity.player.Player))
+                .forEach(net.minecraft.world.entity.Entity::discard);
         var victim = EntityType.PIG.create(level);
         victim.setNoAi(true);
         victim.setPos(origin.getX() + 5.5, origin.getY() + 1.0, origin.getZ() + 0.5);
@@ -89,12 +98,18 @@ public final class InteractionGameTests {
         var flight = new net.minecraft.world.entity.projectile.Arrow[1];
         var saved = new CompoundTag();
         helper.startSequence().thenWaitUntil(() -> {
-            helper.assertTrue(body(near).isInWorld() && !body(near).isActive() && body(far).isInWorld(), "Drops should be ready");
+            helper.assertTrue(body(near).isInWorld() && body(far).isInWorld(), "Drops should be ready");
+            MaterialGameTests.awaitPhysics(body(near));
+            helper.assertTrue(!body(near).isActive() && !body(far).isActive()
+                            && near.getY() < origin.getY() + 1.28 && far.getY() < origin.getY() + 1.28,
+                    "Ordering probes should be settled on the lane, at " + near.position() + " and " + far.position());
         }).thenExecute(() -> {
             launch(level, origin, near, arrow);
         }).thenWaitUntil(() -> {
             var arrows = EmbeddedArrows.get(near);
-            helper.assertTrue(arrow.isRemoved() && arrows != null && arrows.size() == 1, "Nearest stack should intercept the arrow");
+            helper.assertTrue(arrow.isRemoved() && arrows != null && arrows.size() == 1,
+                    "Nearest stack should intercept the arrow at " + near.position() + ", arrow " + arrow.position()
+                            + ", far attachments " + EmbeddedArrows.get(far) + ", victim health " + victim.getHealth());
             helper.assertTrue(EmbeddedArrows.get(far) == null && victim.getHealth() == victim.getMaxHealth(),
                     "A stopped projectile should not strike a farther stack or living target");
             helper.assertTrue(arrows.getFirst().valid() && arrows.getFirst().recoverable(), "Attachment should be local and recoverable");
@@ -210,8 +225,9 @@ public final class InteractionGameTests {
 
     private static void launch(net.minecraft.server.level.ServerLevel level, BlockPos origin, ItemEntity host,
                                AbstractArrow arrow) {
-        var center = body(host).getPhysicsLocation(new Vector3f());
+        var center = body(host).getCurrentMinecraftBoundingBox().getCenter();
         arrow.setPos(origin.getX() + 0.6, center.y, center.z);
+        arrow.setNoGravity(true);
         arrow.setDeltaMovement(7, 0, 0);
         level.addFreshEntity(arrow);
     }

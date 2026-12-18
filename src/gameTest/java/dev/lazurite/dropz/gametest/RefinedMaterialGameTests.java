@@ -10,6 +10,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -132,9 +133,11 @@ public final class RefinedMaterialGameTests {
         var latestSpeed = new float[drops.size()];
         var midAirSpeed = new float[drops.size()];
         var tick = new int[1];
+        var lanes = new AABB(p).expandTowards(30, 12, (types.size() - 1) * 12).inflate(7);
+        area.cleanOldDrops(lanes);
         helper.startSequence().thenExecuteFor(520, () -> {
             int time = ++tick[0];
-            if (time < 15) area.cleanOldDrops();
+            if (time < 15) area.cleanOldDrops(lanes);
             for (int i = 0; i < drops.size(); i++) {
                 var item = drops.get(i);
                 var body = body(item);

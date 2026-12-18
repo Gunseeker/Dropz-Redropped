@@ -26,12 +26,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 @GameTestHolder("dropz_test")
 @PrefixGameTestTemplate(false)
 public final class MaterialGameTests {
-    @GameTest(template = "empty", timeoutTicks = 1000)
+    @GameTest(template = "empty", batch = "slippery_surfaces", timeoutTicks = 1000)
     public static void measuresSlipperySurfacesAndDroppedIce(GameTestHelper helper) {
         var origin = new BlockPos(210, 139, -429);
         var floors = List.of(Blocks.STONE, Blocks.ICE, Blocks.PACKED_ICE, Blocks.BLUE_ICE,
                 Blocks.STONE, Blocks.STONE, Blocks.STONE);
-        var types = List.of(Items.WHITE_WOOL, Items.WHITE_WOOL, Items.WHITE_WOOL, Items.WHITE_WOOL,
+        var types = List.of(Items.SMOOTH_STONE, Items.SMOOTH_STONE, Items.SMOOTH_STONE, Items.SMOOTH_STONE,
                 Items.ICE, Items.PACKED_ICE, Items.BLUE_ICE);
         var area = new Fixture(helper, origin, "slide");
         var drops = new ArrayList<ItemEntity>();
@@ -59,7 +59,7 @@ public final class MaterialGameTests {
                     target.activate();
                 });
             }
-        }).thenIdle(53).thenExecute(() -> {
+        }).thenExecuteFor(53, () -> awaitPhysics(body(drops.getFirst()))).thenExecute(() -> {
             var travel = new double[drops.size()];
             for (int i = 0; i < travel.length; i++) {
                 travel[i] = drops.get(i).getX() - start[i];
@@ -256,6 +256,11 @@ public final class MaterialGameTests {
                 .thenExecute(area::close).thenSucceed();
     }
 
+    static void awaitPhysics(EntityRigidBody body) {
+        java.util.concurrent.CompletableFuture.runAsync(() -> {}, body.getSpace().getWorkerThread())
+                .orTimeout(3, java.util.concurrent.TimeUnit.SECONDS).join();
+    }
+
     static EntityRigidBody body(ItemEntity item) {
         return EntityPhysicsElement.get(item).getRigidBody();
     }
@@ -306,7 +311,11 @@ public final class MaterialGameTests {
         }
 
         void cleanOldDrops() {
-            helper.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(origin).inflate(40),
+            cleanOldDrops(new AABB(origin).inflate(40));
+        }
+
+        void cleanOldDrops(AABB bounds) {
+            helper.getLevel().getEntitiesOfClass(ItemEntity.class, bounds,
                             item -> item.getTags().contains(tag) && !drops.contains(item))
                     .forEach(ItemEntity::discard);
         }

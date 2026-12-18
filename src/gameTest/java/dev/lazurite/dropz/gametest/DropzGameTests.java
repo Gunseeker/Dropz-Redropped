@@ -46,8 +46,11 @@ import java.util.function.Supplier;
 public final class DropzGameTests {
     private static final DeferredRegister.Items TEST_ITEMS = DeferredRegister.createItems("dropz_test");
     static final Supplier<Item> OFFSET_PROBE = TEST_ITEMS.registerSimpleItem("offset_probe");
+    private static final java.util.logging.Logger BULLET_BODY_LOGGER =
+            java.util.logging.Logger.getLogger("com.jme3.bullet.objects.PhysicsRigidBody");
 
     public DropzGameTests(IEventBus modBus) {
+        BULLET_BODY_LOGGER.setLevel(java.util.logging.Level.WARNING);
         TEST_ITEMS.register(modBus);
         if (Boolean.getBoolean("dropz.clientSmoke") || Boolean.getBoolean("dropz.dedicatedSmoke")) {
             CreativeDropSmokeObserver.register();
@@ -251,7 +254,7 @@ public final class DropzGameTests {
         return new ThrowAction(ThrowAction.Action.BEGIN, sequence, 0, false, 0);
     }
 
-    @GameTest(template = "empty", timeoutTicks = 600)
+    @GameTest(template = "empty", batch = "normal_drop_range", timeoutTicks = 600)
     public static void comparesNormalDropWithVanillaTrajectory(GameTestHelper helper) {
         var origin = new BlockPos(70, 92, 25);
         var world = helper.getLevel();
@@ -262,6 +265,8 @@ public final class DropzGameTests {
                 world.setBlockAndUpdate(origin.offset(x, 0, z), Blocks.STONE.defaultBlockState());
             }
         }
+        world.getEntitiesOfClass(ItemEntity.class, new AABB(origin).expandTowards(5, 4, 7).inflate(2),
+                item -> item.getItem().is(Items.EMERALD)).forEach(ItemEntity::discard);
         var player = new net.neoforged.neoforge.common.util.FakePlayer(world,
                 new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzRange"));
         player.getRandom().setSeed(42);
@@ -279,6 +284,7 @@ public final class DropzGameTests {
         double[] distance = { -1, -1 };
         helper.startSequence().thenWaitUntil(() -> {
             var body = EntityPhysicsElement.get(drop).getRigidBody();
+            if (body.isInWorld()) MaterialGameTests.awaitPhysics(body);
             if (distance[0] < 0 && body.isInWorld() && body.getCurrentMinecraftBoundingBox().minY <= origin.getY() + 1.045
                     && drop.getY() >= origin.getY() + 1) {
                 distance[0] = drop.getZ() - startZ;
@@ -1474,7 +1480,8 @@ public final class DropzGameTests {
         var targets = new java.util.ArrayList<ItemEntity>();
         double[] speeds = {0.065, 0.216, 0.281, 0, 0, 0.84};
         float[] peak = new float[speeds.length];
-        double initialX = floor.getX() + 1.78;
+        double initialX = floor.getX() + 0.60;
+        double finishX = floor.getX() + 3.8;
         for (int i = 0; i < speeds.length; i++) {
             var player = new net.neoforged.neoforge.common.util.FakePlayer(world,
                     new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzPace" + i));
@@ -1546,15 +1553,15 @@ public final class DropzGameTests {
                         startingX[i] = targets.get(i).getX();
                     }
                 })
-                .thenExecuteFor(22, () -> {
-                    // The GameTest server sprints ticks. Sample every scheduled physics frame
-                    // before advancing the next scripted player position.
+                .thenExecuteFor(45, () -> {
+                    // The GameTest server sprints ticks. Sample each completed physics frame
+                    // while the players approach and cross the contact plane at their configured speeds.
                     var worker = EntityPhysicsElement.get(targets.getFirst()).getRigidBody().getSpace().getWorkerThread();
                     java.util.concurrent.CompletableFuture.runAsync(() -> {}, worker)
                             .orTimeout(2, java.util.concurrent.TimeUnit.SECONDS).join();
                     for (int i = 0; i < speeds.length; i++) {
                         var player = pushers.get(i);
-                        player.setPos(Math.min(initialX + 1.15, player.getX() + speeds[i]), player.getY(), player.getZ());
+                        player.setPos(Math.min(finishX, player.getX() + speeds[i]), player.getY(), player.getZ());
                         var velocity = EntityPhysicsElement.get(targets.get(i)).getRigidBody().getLinearVelocity(new Vector3f());
                         peak[i] = Math.max(peak[i], velocity.x);
                     }
@@ -1571,7 +1578,7 @@ public final class DropzGameTests {
                         drift[i] = supported.get(i).position().distanceTo(settled.get(i));
                     }
                     dev.lazurite.dropz.Dropz.LOGGER.info("Entity calibration (sneak, walk, sprint, Speed I sprint, Speed V sprint, faster movement): "
-                                    + "incoming m/s {}, body peak m/s {}, travel blocks {}; support drift over 202 ticks {}",
+                                    + "incoming m/s {}, body peak m/s {}, travel blocks {}; support drift over 225 ticks {}",
                             java.util.Arrays.toString(java.util.Arrays.stream(speeds).map(speed -> speed * 20).toArray()),
                             java.util.Arrays.toString(peak), java.util.Arrays.toString(travel), java.util.Arrays.toString(drift));
                     helper.assertTrue(peak[0] > 0.5 && peak[1] > peak[0] * 1.5 && peak[2] > peak[1] * 1.025,
@@ -2030,7 +2037,7 @@ public final class DropzGameTests {
                         helper.assertValueEqual(items.get(i).getItem().getCount(), i + 1, "Impact must conserve the target stack");
                     }
                     org.slf4j.LoggerFactory.getLogger("DropzGameTests").info(
-                            "Projectile calibration (full arrow, half speed arrow, trident, snowball, egg, faster arrow): incoming m/s {}, first observed wool velocity m/s {}, wool peak m/s {}, travel blocks {}",
+                            "Projectile calibration (full arrow, half speed arrow, trident, snowball, egg, faster arrow): incoming m/s {}, first observed Normal probe velocity m/s {}, peak m/s {}, travel blocks {}",
                             java.util.Arrays.toString(java.util.Arrays.stream(launch).map(speed -> speed * 20).toArray()),
                             java.util.Arrays.toString(firstImpact), java.util.Arrays.toString(peak), java.util.Arrays.toString(distance));
                     helper.assertTrue(peak[0] > 22 && peak[0] < 26 && distance[0] > 20, "Full arrow carried wool " + distance[0] + " blocks");

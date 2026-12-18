@@ -72,6 +72,12 @@ public final class DropPerformanceGameTests {
         }).thenIdle(8).thenExecute(disabled::begin).thenExecuteFor(70, disabled::sample)
                 .thenExecute(() -> disabled.finish("both_disabled")).thenExecute(disabled::remove)
                 .thenExecute(() -> Config.save(config));
+        var varied = new Probe(helper, origin, 500, "mixed_mass");
+        sequence.thenExecute(varied::spawn).thenIdle(8).thenExecute(varied::begin)
+                .thenExecuteFor(85, () -> {
+                    varied.releaseProjectiles();
+                    varied.sample();
+                }).thenExecute(() -> varied.finish("mixed_mass_projectiles")).thenExecute(varied::remove).thenIdle(12);
         sequence.thenSucceed();
     }
 
@@ -84,6 +90,7 @@ public final class DropPerformanceGameTests {
         private final float[] airborneSpeed = new float[4];
         private final com.jme3.math.Vector3f velocity = new com.jme3.math.Vector3f();
         private final List<ItemEntity> items = new ArrayList<>();
+        private final List<net.minecraft.world.entity.projectile.Projectile> projectiles = new ArrayList<>();
         private MaterialGameTests.Fixture area;
         private int index;
         private int active;
@@ -111,7 +118,10 @@ public final class DropPerformanceGameTests {
                 }
             }
             area.cleanOldDrops();
-            var light = List.of(Items.PAPER, Items.ELYTRA, Items.FEATHER, Items.PHANTOM_MEMBRANE);
+            var light = mode.equals("mixed_mass")
+                    ? List.of(Items.SHORT_GRASS, Items.POPPY, Items.PAPER, Items.COBWEB, Items.SHIELD, Items.STONE,
+                            Items.IRON_BLOCK, Items.GOLD_BLOCK, Items.WIND_CHARGE, Items.PHANTOM_MEMBRANE)
+                    : List.of(Items.PAPER, Items.ELYTRA, Items.FEATHER, Items.PHANTOM_MEMBRANE);
             for (int i = 0; i < count; i++) {
                 boolean dense = mode.equals("dense");
                 var type = mode.equals("ordinary") || dense ? Items.WHITE_WOOL : light.get(i % light.size());
@@ -170,6 +180,20 @@ public final class DropPerformanceGameTests {
             }
         }
 
+        void releaseProjectiles() {
+            if (index % 14 != 0) return;
+            var level = helper.getLevel();
+            for (int i = 0; i < 10; i++) {
+                var target = items.get((index * 7 + i * 23) % items.size());
+                if (!target.isAlive()) continue;
+                var shot = net.minecraft.world.entity.EntityType.SNOWBALL.create(level);
+                if (shot == null) continue;
+                shot.setPos(target.getX() - 1.5, target.getY(), target.getZ());
+                shot.setDeltaMovement(2.3, 0, 0);
+                if (level.addFreshEntity(shot)) projectiles.add(shot);
+            }
+        }
+
         void applyEffects(int limit) {
             if (index != 0 && index != 37) return;
             var levitation = new MobEffectInstance(MobEffects.LEVITATION, 24);
@@ -202,6 +226,7 @@ public final class DropPerformanceGameTests {
         }
 
         void remove() {
+            projectiles.forEach(net.minecraft.world.entity.Entity::discard);
             area.close();
         }
 

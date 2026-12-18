@@ -6,26 +6,27 @@ import dev.lazurite.dropz.throwing.ClientThrowing;
 import dev.lazurite.dropz.throwing.ThrowStrength;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.sounds.SoundEventListener;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
-import net.neoforged.neoforge.client.event.sound.PlaySoundSourceEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.common.NeoForge;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 
 final class ChargeClientSmoke {
-    private final ConcurrentLinkedQueue<Float> observedPitches = new ConcurrentLinkedQueue<>();
+    private final List<Float> observedPitches = new ArrayList<>();
     private final Set<Integer> renderedLevels = new HashSet<>();
-    private final Consumer<PlaySoundSourceEvent> sound = event -> {
-        if (event.getSound().getLocation().equals(SoundEvents.STONE_BUTTON_CLICK_ON.getLocation())) {
-            observedPitches.add(event.getSound().getPitch());
+    // Observe submission order. OpenAL can finish preparing sources in a different order.
+    private final SoundEventListener sound = (request, event, range) -> {
+        if (request.getLocation().equals(SoundEvents.STONE_BUTTON_CLICK_ON.getLocation())) {
+            observedPitches.add(request.getPitch());
         }
     };
     private final Consumer<RenderGuiLayerEvent.Post> gui = event -> {
@@ -45,7 +46,7 @@ final class ChargeClientSmoke {
         }
         var player = client.player;
         if (step == 0) {
-            NeoForge.EVENT_BUS.addListener(sound);
+            client.getSoundManager().addListener(sound);
             NeoForge.EVENT_BUS.addListener(gui);
             var server = client.getSingleplayerServer();
             if (server != null) {
@@ -86,7 +87,7 @@ final class ChargeClientSmoke {
                 throw new IllegalStateException("Charge indicator persisted after release");
             }
             client.options.keyShift.setDown(false);
-            NeoForge.EVENT_BUS.unregister(sound);
+            client.getSoundManager().removeListener(sound);
             NeoForge.EVENT_BUS.unregister(gui);
             Dropz.LOGGER.info("DROPZ CHARGE SMOKE PASS: mapped input, rendered charge levels, five rising ticks, and authoritative inventory");
             client.options.keyDrop.setDown(true);

@@ -19,19 +19,37 @@ import java.util.List;
 /** The same test setup drives the integrated and the dedicated graphical probes. */
 final class PistonRenderFixture {
     static final String NAME = "Dropz piston render probe ";
-    private final List<Probe> probes;
+    static final int MAX_ATTEMPTS = 4;
+    private static final int OBSERVATION_TICKS = 45;
+    private final BlockPos origin;
+    private List<Probe> probes;
+    private int attempts;
     private int ticksAtRest;
+    private int ticksSinceExtension;
 
     PistonRenderFixture(ServerLevel level, BlockPos origin) {
+        this.origin = origin;
+        reset(level);
+    }
+
+    private void reset(ServerLevel level) {
+        attempts++;
+        ticksAtRest = 0;
+        ticksSinceExtension = 0;
         probes = List.of(spawn(level, origin, Direction.UP), spawn(level, origin.south(4), Direction.EAST));
     }
 
     void extendWhenSettled(ServerLevel level) {
-        if (ticksAtRest >= 15 || !probes.stream().allMatch(probe ->
-                Rayon.isSimulated(probe.item()) && !EntityPhysicsElement.get(probe.item()).getRigidBody().isActive())) {
+        if (ticksAtRest == 15) {
+            // A stalled client can miss the entire block animation. Give it another extension to sample.
+            if (attempts < MAX_ATTEMPTS && ++ticksSinceExtension == OBSERVATION_TICKS) {
+                remove(level);
+                reset(level);
+            }
             return;
         }
-        if (++ticksAtRest == 15) {
+        if (probes.stream().allMatch(probe -> Rayon.isSimulated(probe.item())
+                && !EntityPhysicsElement.get(probe.item()).getRigidBody().isActive()) && ++ticksAtRest == 15) {
             probes.forEach(probe -> level.setBlockAndUpdate(probe.base().below(), Blocks.REDSTONE_BLOCK.defaultBlockState()));
         }
     }

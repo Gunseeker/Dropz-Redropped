@@ -84,6 +84,14 @@ final class ConfigScreenClientSmoke {
             if (original.enableProjectileInteractions()) toggle("projectile_interactions").onPress();
             if (original.projectileInterception()) toggle("projectile_interception").onPress();
             if (original.redstoneInteractions()) toggle("redstone_interactions").onPress();
+            button("motion").onPress();
+            if (!toggle("variable_item_mass").active || screen.children().stream().noneMatch(AbstractSliderButton.class::isInstance)) {
+                throw new IllegalStateException("Motion must expose host mass and speed controls");
+            }
+            toggle("variable_item_mass").onPress();
+            button("actions").onPress();
+            if (!toggle("item_leashing").active) throw new IllegalStateException("Local host must be able to edit leashing");
+            toggle("item_leashing").onPress();
             screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
                     .filter(candidate -> candidate.getMessage().equals(CommonComponents.GUI_DONE)).findFirst().orElseThrow().onPress();
             var loaded = Config.Gameplay.read(Config.readDocument(Config.getPath()));
@@ -91,7 +99,9 @@ final class ConfigScreenClientSmoke {
                     || loaded.enableEntityInteractions() == original.enableEntityInteractions()
                     || loaded.enableProjectileInteractions() == original.enableProjectileInteractions()
                     || loaded.projectileInterception() == original.projectileInterception()
-                    || loaded.redstoneInteractions() == original.redstoneInteractions()) {
+                    || loaded.redstoneInteractions() == original.redstoneInteractions()
+                    || loaded.extensions().variableItemMass() == original.extensions().variableItemMass()
+                    || loaded.extensions().itemLeashing() == original.extensions().itemLeashing()) {
                 throw new IllegalStateException("Saving the settings did not update the active and persisted gameplay values");
             }
             phase++;

@@ -62,6 +62,7 @@ final class PistonFrameClientSmoke {
         private final Direction direction;
         private ItemEntity item;
         private BlockPos destination;
+        private int attempts;
         private int samples;
         private int afterExtension;
         private double maxUnalignedGap;
@@ -98,7 +99,7 @@ final class PistonFrameClientSmoke {
             if (complete) {
                 return;
             }
-            if (item == null) {
+            if (item == null || item.isRemoved()) {
                 var name = PistonRenderFixture.NAME + direction.getName();
                 item = client.level.getEntitiesOfClass(ItemEntity.class, client.player.getBoundingBox().inflate(14),
                         probe -> probe.getItem().getHoverName().getString().equals(name) && Rayon.isSimulated(probe))
@@ -107,6 +108,11 @@ final class PistonFrameClientSmoke {
                     return;
                 }
                 destination = item.blockPosition();
+                attempts++;
+                samples = 0;
+                afterExtension = 0;
+                maxUnalignedGap = 0;
+                maxAlignedGap = 0;
             }
             var body = EntityPhysicsElement.get(item).getRigidBody();
             if (client.level.getBlockEntity(destination) instanceof PistonMovingBlockEntity piston && piston.isExtending()) {
@@ -124,8 +130,11 @@ final class PistonFrameClientSmoke {
                 }
             } else if (client.level.getBlockState(destination).is(Blocks.STONE) && ++afterExtension > 12) {
                 double finalPosition = direction == Direction.UP ? item.getY() - destination.getY() : item.getX() - destination.getX();
+                if (samples == 0 && attempts < PistonRenderFixture.MAX_ATTEMPTS) {
+                    return;
+                }
                 if (samples < 3 || maxAlignedGap > 0.13 || finalPosition < 0.93) {
-                    throw new IllegalStateException(direction + " piston render samples=" + samples + ", penetration before="
+                    throw new IllegalStateException(direction + " piston render attempt " + attempts + ", samples=" + samples + ", penetration before="
                             + maxUnalignedGap + ", after=" + maxAlignedGap + ", final relative position=" + finalPosition);
                 }
                 complete = true;

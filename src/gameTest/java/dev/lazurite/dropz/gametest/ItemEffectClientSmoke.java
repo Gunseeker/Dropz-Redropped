@@ -53,6 +53,8 @@ final class ItemEffectClientSmoke {
             if (access.dropz$getEffectParticle() == null) {
                 throw new IllegalStateException("Tracking omitted visible effect particles");
             }
+            if (body.getMass() != 1.25f || !(((net.minecraft.world.entity.Leashable) item).getLeashHolder()
+                    instanceof net.minecraft.world.entity.decoration.LeashFenceKnotEntity)) return false;
             var arrows = EmbeddedArrows.get(item);
             if (arrows == null || !arrows.getFirst().stack().is(net.minecraft.world.item.Items.SPECTRAL_ARROW)) return false;
             if (!item.shouldRenderAtSqrDistance(16) || item.shouldRenderAtSqrDistance(128 * 128)) {

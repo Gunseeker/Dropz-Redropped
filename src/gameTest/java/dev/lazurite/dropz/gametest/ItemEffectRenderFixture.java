@@ -8,6 +8,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.Leashable;
+import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -37,6 +39,10 @@ final class ItemEffectRenderFixture {
         ItemEffects.apply(item, new MobEffectInstance(MobEffects.GLOWING, 155));
         ItemEffects.apply(item, new MobEffectInstance(MobEffects.INVISIBILITY, 180, 0, true, true));
         ItemEffects.apply(item, new MobEffectInstance(MobEffects.SLOW_FALLING, 155, 0, false, false));
+        var fence = floor.offset(-1, 1, 1);
+        level.setBlockAndUpdate(fence.below(), Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(fence, Blocks.OAK_FENCE.defaultBlockState());
+        ((Leashable) item).setLeashedTo(LeashFenceKnotEntity.getOrCreateKnot(level, fence), false);
         if (!level.addFreshEntity(item)) throw new IllegalStateException("Could not spawn the effect smoke subject");
         return item;
     }
