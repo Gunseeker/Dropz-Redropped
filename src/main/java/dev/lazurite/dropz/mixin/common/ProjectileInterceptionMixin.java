@@ -10,6 +10,7 @@ import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.ProjectileDeflection;
 import net.minecraft.world.entity.projectile.ShulkerBullet;
+import net.minecraft.world.entity.projectile.ThrownPotion;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -41,7 +42,7 @@ abstract class ProjectileInterceptionMixin {
                 projectile.playSound(SoundEvents.SHULKER_BULLET_HIT, 1, 1);
             }
             // Use native impact removal/egg hatching without invoking damage against the host.
-            onHit(BlockHitResult.miss(position, Direction.UP, BlockPos.containing(position)));
+            onHit(projectile instanceof ThrownPotion ? hit : BlockHitResult.miss(position, Direction.UP, BlockPos.containing(position)));
         }
         callback.setReturnValue(ProjectileDeflection.NONE);
     }

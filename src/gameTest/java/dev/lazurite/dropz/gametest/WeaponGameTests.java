@@ -41,7 +41,7 @@ public final class WeaponGameTests {
                     area.floor(lane.offset(x, 0, z), Blocks.STONE);
                 }
             }
-            var target = area.drop(lane.east(2), Items.WHITE_WOOL, 1.25);
+            var target = area.drop(lane.east(2), Items.SMOOTH_STONE, 1.25);
             target.setNeverPickUp();
             items.add(target);
         }

@@ -15,6 +15,14 @@
     "minecraft:guster_banner_pattern",
     "minecraft:name_tag",
     "minecraft:pink_petals",
-    "minecraft:dried_kelp"
+    "minecraft:dried_kelp",
+    {
+      "id": "minecraft:wildflowers",
+      "required": false
+    },
+    {
+      "id": "minecraft:leaf_litter",
+      "required": false
+    }
   ]
 }

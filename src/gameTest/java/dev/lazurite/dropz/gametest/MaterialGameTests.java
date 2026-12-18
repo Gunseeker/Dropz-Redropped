@@ -152,7 +152,7 @@ public final class MaterialGameTests {
     public static void measuresSlowFallingMaterials(GameTestHelper helper) {
         var origin = new BlockPos(417, 138, -421);
         var area = new Fixture(helper, origin, "fall");
-        var types = List.of(Items.WHITE_WOOL, Items.PHANTOM_MEMBRANE, Items.ELYTRA, Items.FEATHER);
+        var types = List.of(Items.STONE, Items.PHANTOM_MEMBRANE, Items.POPPY, Items.FEATHER);
         var drops = new ArrayList<ItemEntity>();
         for (int i = 0; i < types.size(); i++) {
             var pos = origin.south(i * 3);
@@ -172,9 +172,9 @@ public final class MaterialGameTests {
                 }
             }
         }).thenExecute(() -> {
-            Dropz.LOGGER.info("DROPZ FALL (ordinary, membrane, elytra, feather) from 10 blocks, ticks: {}", Arrays.toString(arrival));
-            helper.assertTrue(arrival[0] > 0 && arrival[1] - arrival[0] >= 14 && arrival[2] - arrival[0] >= 14
-                    && arrival[3] - arrival[0] >= 14, "Light items should spend longer in the air");
+            Dropz.LOGGER.info("DROPZ FALL (Normal stone, slow-motion membrane, Light poppy, Very Light feather) from 10 blocks, ticks: {}", Arrays.toString(arrival));
+            helper.assertTrue(arrival[0] > 0 && arrival[1] > arrival[3] && arrival[2] > arrival[0]
+                    && arrival[3] > arrival[2] + 10, "Light items should spend longer in the air");
             area.close();
         }).thenSucceed();
     }

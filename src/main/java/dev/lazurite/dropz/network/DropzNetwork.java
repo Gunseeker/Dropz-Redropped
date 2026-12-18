@@ -2,6 +2,8 @@ package dev.lazurite.dropz.network;
 
 import dev.lazurite.dropz.Dropz;
 import dev.lazurite.dropz.pickup.PickupMode;
+import dev.lazurite.dropz.physics.ItemImpacts;
+import net.minecraft.world.InteractionHand;
 import dev.lazurite.dropz.pickup.ServerPickup;
 import dev.lazurite.dropz.throwing.ServerThrowing;
 import dev.lazurite.dropz.util.Config;
@@ -25,7 +27,8 @@ public final class DropzNetwork {
     private static boolean specialItemPhysics;
     private static boolean itemStatusEffects;
     private static int impactRules;
-    private static Config.Extensions extensionRules = Config.Extensions.DEFAULT;
+    private static final Config.Extensions LEGACY_EXTENSIONS = new Config.Extensions(false, false, false, 1, false, false, false, false, 1.2f);
+    private static Config.Extensions extensionRules = LEGACY_EXTENSIONS;
     private static java.util.function.Consumer<ChargeLevel> chargeFeedback = ignored -> {};
 
     private DropzNetwork() {}
@@ -55,6 +58,9 @@ public final class DropzNetwork {
             if (context.player() instanceof ServerPlayer player) {
                 ServerPickup.setPreference(player, payload.mode().forLegacyServer());
             }
+        });
+        registrar.playToServer(PhysicalAction.TYPE, PhysicalAction.CODEC, (payload, context) -> {
+            if (context.player() instanceof ServerPlayer player) ItemImpacts.handle(player, payload);
         });
         registrar.playToServer(PickupRequest.TYPE, PickupRequest.CODEC, (payload, context) -> {
             if (context.player() instanceof ServerPlayer player) {
@@ -94,7 +100,7 @@ public final class DropzNetwork {
     public static Config.Extensions extensionRules() { return extensionRules; }
 
     public static void clearServerRules() {
-        extensionRules = Config.Extensions.DEFAULT;
+        extensionRules = LEGACY_EXTENSIONS;
         serverRules = null;
         specialItemPhysics = false;
         itemStatusEffects = false;
@@ -190,6 +196,22 @@ public final class DropzNetwork {
         public Type<LegacyPickupPreference> type() {
             return TYPE;
         }
+    }
+
+    public record PhysicalAction(Action action, int entityId, InteractionHand hand) implements CustomPacketPayload {
+        public static final Type<PhysicalAction> TYPE = new Type<>(id("physical_item_action"));
+        public static final StreamCodec<FriendlyByteBuf, PhysicalAction> CODEC = StreamCodec.of(
+                (buf, value) -> {
+                    buf.writeEnum(value.action());
+                    buf.writeVarInt(value.entityId());
+                    buf.writeEnum(value.hand());
+                },
+                buf -> new PhysicalAction(buf.readEnum(Action.class), buf.readVarInt(), buf.readEnum(InteractionHand.class)));
+
+        @Override
+        public Type<PhysicalAction> type() { return TYPE; }
+
+        public enum Action { PUNCH, LEASH }
     }
 
     public record PickupRequest(int entityId) implements CustomPacketPayload {

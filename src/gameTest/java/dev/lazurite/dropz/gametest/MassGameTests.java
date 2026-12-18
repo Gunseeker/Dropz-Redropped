@@ -39,10 +39,12 @@ public final class MassGameTests {
         area.cleanOldDrops();
         var rigid = body(normal);
         var speed = new float[2];
+        var oldInertia = new float[1];
         helper.startSequence().thenWaitUntil(() -> {
             helper.assertTrue(rigid.isInWorld() && body(heavy).isInWorld(), "Mass fixtures must enter Bullet");
             helper.assertTrue(rigid.getMass() == 2.5f && body(heavy).getMass() == 5, "Mass is independent of stack count");
         }).thenExecute(() -> {
+            oldInertia[0] = rigid.getInverseInertiaLocal(new Vector3f()).x;
             var space = rigid.getSpace();
             space.updateEntityBody(rigid, current -> {
                 current.setLinearVelocity(Vector3f.ZERO);
@@ -57,8 +59,9 @@ public final class MassGameTests {
         }).thenWaitUntil(() -> helper.assertTrue(speed[0] > 0 && Math.abs(speed[0] - speed[1] * 2) < 0.001f,
                 "An equal impulse must yield half the speed on a Heavy drop"))
                 .thenExecute(() -> normal.setItem(new ItemStack(Items.GOLD_BLOCK)))
-                .thenWaitUntil(() -> helper.assertTrue(body(normal) == rigid && rigid.getMass() == 10f && rigid.isInWorld(),
-                        "Item-type changes must update the active body in place"))
+                .thenWaitUntil(() -> helper.assertTrue(body(normal) == rigid && rigid.getMass() == 10f && rigid.isInWorld()
+                                && Math.abs(rigid.getInverseInertiaLocal(new Vector3f()).x * 4 - oldInertia[0]) < 0.1f,
+                        "Item-type changes must update mass and inertia on the active body"))
                 .thenExecute(() -> {
                     Dropz.LOGGER.info("DROPZ MASS PASS: same impulse yielded {} and {} m/s on Normal and Heavy items", speed[0], speed[1]);
                     area.close();

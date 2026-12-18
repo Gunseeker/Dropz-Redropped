@@ -1,5 +1,7 @@
 package dev.lazurite.dropz.physics;
 
+import dev.lazurite.dropz.util.Config;
+import dev.lazurite.rayon.impl.bullet.collision.body.EntityRigidBody;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -42,6 +44,19 @@ public enum ItemMass {
 
     static void invalidateTags() {
         CACHE.clear();
+    }
+
+    public void applyEnvironment(EntityRigidBody body, Config.Extensions settings, ItemPhysicsMaterial material) {
+        float fluidResponse = (float) (1 / Math.sqrt(multiplier));
+        float ordinaryVolume = mass() / 550f;
+        // A fixed displacement reference gives Heavy and Very Heavy items the intended sink/float split.
+        body.setWaterDisplacementVolume(settings.massBasedWaterBuoyancy() ? BASE_MASS / 550f : ordinaryVolume);
+        body.setFluidResponse(fluidResponse, settings.massBasedLavaBuoyancy() ? BASE_MASS / 550f : ordinaryVolume,
+                this != VERY_HEAVY);
+        float lightDrag = 0.20f * Math.max(0, 1 / multiplier - 1);
+        if (material.has(ItemPhysicsMaterial.FLUTTERING)) lightDrag += 0.30f * Math.max(0, fluidResponse - 1);
+        body.setAirResponse(lightDrag, 1, Math.min(1, fluidResponse * 0.5f));
+        body.setTimeScale(material.has(ItemPhysicsMaterial.SLOW_MOTION) ? settings.slowMotionSpeed() : 1);
     }
 
     public float multiplier() {

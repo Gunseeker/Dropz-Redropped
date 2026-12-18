@@ -2,11 +2,17 @@ package dev.lazurite.dropz.mixin.common;
 import com.jme3.bounding.BoundingBox;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import org.objectweb.asm.Opcodes;
 import com.jme3.math.Vector3f;
 import dev.lazurite.dropz.Dropz;
 import dev.lazurite.dropz.effect.ItemEffectAccess;
 import dev.lazurite.dropz.effect.ItemEffects;
 import dev.lazurite.dropz.physics.EmbeddedArrows;
+import dev.lazurite.dropz.physics.ItemImpacts;
+import dev.lazurite.dropz.physics.ItemLeashes;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Leashable;
 import java.util.List;
 import net.minecraft.core.particles.ColorParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
@@ -46,19 +52,24 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ItemEntity.class)
-public abstract class ItemEntityMixin extends Entity implements EntityPhysicsElement, ItemStorage, ItemEffectAccess, EmbeddedArrows.Holder {
+public abstract class ItemEntityMixin extends Entity implements EntityPhysicsElement, ItemStorage, ItemEffectAccess, EmbeddedArrows.Holder, ItemImpacts.Holder, ItemLeashes.Holder {
     @Unique private EntityRigidBody dropz$body;
+    @Unique private volatile ItemImpacts.Intent dropz$intent;
+    @Unique private Leashable.LeashData dropz$leashData;
+    @Unique private boolean dropz$leadRecoverable;
     @Unique private List<EmbeddedArrows.Attachment> dropz$arrows;
     @Unique private Player dropz$arrowCollector;
     @Unique private boolean dropz$damageRemoval;
     @Shadow private int age;
+    @Shadow private int pickupDelay;
+    @Unique private int dropz$pickupBeforeLeash;
     @Shadow public int lifespan;
     @Unique private ItemEffects.State dropz$effects;
     @Unique private int dropz$effectFlags;
     @Unique private int dropz$effectColor = ItemEffects.NO_PARTICLES;
     @Unique private ColorParticleOption dropz$effectParticle;
     @Unique private boolean dropz$buoyant;
-    @Unique private boolean dropz$lavaResistant;
+    @Unique private boolean dropz$lavaPhysics;
     @Unique private ModelPattern dropz$pattern;
     @Unique private int dropz$itemModelRevision;
     @Unique private ItemPhysicsMaterial dropz$material;
@@ -66,6 +77,7 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
     @Unique private Item dropz$massItem;
     @Unique private int dropz$massRevision;
     @Unique private boolean dropz$variableMass;
+    @Unique private Config.Extensions dropz$appliedSettings;
     @Unique private net.minecraft.world.item.Item dropz$materialItem;
     @Unique private int dropz$materialRevision = -1;
     @Unique private boolean dropz$specialMaterials;
@@ -79,6 +91,49 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
 
     private ItemEntityMixin(EntityType<?> type, Level level) {
         super(type, level);
+    }
+
+    @Override public ItemImpacts.Intent dropz$intent() { return dropz$intent; }
+    @Override public void dropz$intent(ItemImpacts.Intent value) { dropz$intent = value; }
+    @Override public Leashable.LeashData getLeashData() { return dropz$leashData; }
+    @Override
+    public void setLeashData(Leashable.LeashData value) {
+        if (dropz$leashData == null && value != null) {
+            dropz$pickupBeforeLeash = pickupDelay;
+            pickupDelay = 32767;
+        } else if (dropz$leashData != null && value == null) {
+            pickupDelay = dropz$pickupBeforeLeash;
+        }
+        dropz$leashData = value;
+    }
+    @Override public boolean dropz$leadRecoverable() { return dropz$leadRecoverable; }
+    @Override public void dropz$leadRecoverable(boolean value) { dropz$leadRecoverable = value; }
+
+    @Override
+    public void setDelayedLeashHolderId(int id) {
+        if (id == 0) setLeashData(null);
+        else ItemLeashes.Holder.super.setDelayedLeashHolderId(id);
+    }
+
+    @Override
+    public void dropLeash(boolean send, boolean drop) {
+        if (level().isClientSide()) setLeashData(null);
+        else ItemLeashes.detach((ItemEntity) (Object) this);
+    }
+
+    @Override
+    public boolean canBeLeashed() {
+        return Config.gameplay().extensions().itemLeashing() && isAlive();
+    }
+
+    @Inject(method = "hasPickUpDelay", at = @At("HEAD"), cancellable = true)
+    private void dropz$advertiseLeashPickupRestriction(CallbackInfoReturnable<Boolean> callback) {
+        if (dropz$leashData != null) callback.setReturnValue(true);
+    }
+
+    @Override
+    public boolean reportsVanillaEntityImpacts() {
+        return ItemImpacts.canReport((ItemEntity) (Object) this);
     }
 
     @Override
@@ -197,6 +252,11 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
     @Inject(method = "addAdditionalSaveData", at = @At("TAIL"))
     private void dropz$saveEffects(CompoundTag tag, CallbackInfo callback) {
         EmbeddedArrows.save((ItemEntity) (Object) this, tag);
+        if (dropz$leashData != null) {
+            writeLeashData(tag, dropz$leashData);
+            tag.putBoolean("DropzLeadRecoverable", dropz$leadRecoverable);
+            tag.putInt("DropzLeadPickupDelay", dropz$pickupBeforeLeash);
+        }
         if (dropz$effects != null) {
             ItemEffects.save((ItemEntity) (Object) this, tag);
         }
@@ -206,12 +266,22 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
     private void dropz$loadEffects(CompoundTag tag, CallbackInfo callback) {
         ItemEffects.load((ItemEntity) (Object) this, tag);
         EmbeddedArrows.load((ItemEntity) (Object) this, tag);
+        if (tag.contains(Leashable.LEASH_TAG)) {
+            setLeashData(readLeashData(tag));
+            if (tag.contains("DropzLeadPickupDelay")) dropz$pickupBeforeLeash = tag.getInt("DropzLeadPickupDelay");
+            dropz$leadRecoverable = tag.getBoolean("DropzLeadRecoverable");
+        }
+    }
+
+    @Inject(method = "isMergable", at = @At("HEAD"), cancellable = true)
+    private void dropz$keepLeashedItemsSeparate(CallbackInfoReturnable<Boolean> callback) {
+        if (dropz$leashData != null) callback.setReturnValue(false);
     }
 
     @Inject(method = "tryToMerge", at = @At("HEAD"), cancellable = true)
     private void dropz$requireCompatibleEffects(ItemEntity other, CallbackInfo callback) {
         var item = (ItemEntity) (Object) this;
-        if (!ItemEffects.canMerge(item, other) || !EmbeddedArrows.canMerge(item, other)) {
+        if (dropz$leashData != null || ItemLeashes.restricted(other) || !ItemEffects.canMerge(item, other) || !EmbeddedArrows.canMerge(item, other)) {
             callback.cancel();
         }
     }
@@ -248,7 +318,7 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
         if (delta.lengthSqr() > 1.0e-10 && Double.isFinite(delta.lengthSqr())) {
             var change = Convert.toBullet(delta.scale(20 * Math.min(1, 2.0 / delta.length())));
             dropz$body.getSpace().updateEntityBody(dropz$body, body -> {
-                body.setLinearVelocity(body.getLinearVelocity(new Vector3f()).addLocal(change));
+                body.setLinearVelocity(body.getLinearVelocity(new Vector3f()).addLocal(change.multLocal(body.getTimeScale())));
                 body.activate();
             });
         }
@@ -272,6 +342,12 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
                 }
             });
         }
+    }
+
+    @WrapOperation(method = "tick", at = @At(value = "FIELD", target = "Lnet/minecraft/world/entity/item/ItemEntity;age:I",
+            opcode = Opcodes.PUTFIELD))
+    private void dropz$pauseLeashedAge(ItemEntity item, int value, Operation<Void> original) {
+        if (dropz$leashData == null) original.call(item, value);
     }
 
     @WrapMethod(method = "tick")
@@ -356,13 +432,14 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
 
     @Override
     public boolean skipVanillaEntityCollisions() {
-        if (!Dropz.rules(level()).enableEntityInteractions()) {
+        if (!Dropz.rules(level()).enableEntityInteractions() && !reportsVanillaEntityImpacts()) {
             return true;
         }
         // Normal and charged drops start inside the thrower's hitbox.
         // Let them leave that hitbox before enabling world entity contacts.
         var item = (ItemEntity) (Object) this;
-        return tickCount < 5 && (level().isClientSide() || item.getOwner() != null);
+        return tickCount < 5 && (level().isClientSide() || item.getOwner() != null
+                || dropz$intent != null && dropz$intent.launcher() != null);
     }
 
     @Override
@@ -382,30 +459,39 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             dropz$box = ShapeGenerator.bounds(dropz$pattern);
             dropz$mass = dropz$resolveMass(stack);
             var body = new EntityRigidBody(this, space, ShapeGenerator.shape(stack, dropz$box), dropz$mass.mass(), 0.25f, 1.0f, 0.5f);
-            // The contact model can be paper-thin. Keep floating items at a consistent
-            // immersion even when they use very small or very large render models.
-            body.setWaterDisplacementVolume(body.getMass() / 550f);
             body.setSleepingThresholds(0.06f, 0.12f);
             dropz$material = dropz$material(stack);
             dropz$material.apply(body, getUUID().hashCode());
+            dropz$appliedSettings = dropz$extensions();
+            dropz$mass.applyEnvironment(body, dropz$appliedSettings, dropz$material);
             if (dropz$effectFlags != 0) {
                 ItemEffects.applyToBody(body, dropz$effectFlags);
             }
             dropz$buoyant = dropz$buoyancyEnabled();
-            dropz$lavaResistant = fireImmune();
-            body.setLavaPhysicsEnabled(dropz$lavaResistant);
+            dropz$lavaPhysics = dropz$lavaPhysics(dropz$mass, dropz$appliedSettings);
+            body.setLavaPhysicsEnabled(dropz$lavaPhysics);
             if (!dropz$buoyant) {
                 body.setBuoyancyType(ElementRigidBody.BuoyancyType.NONE);
             }
-            body.setLinearVelocity(Convert.toBullet(getDeltaMovement().scale(20)));
+            body.setLinearVelocity(Convert.toBullet(getDeltaMovement().scale(20 * body.getTimeScale())));
             dropz$body = body;
         }
         return dropz$body;
     }
 
     @Unique
+    private boolean dropz$lavaPhysics(ItemMass mass, Config.Extensions settings) {
+        return fireImmune() || mass != ItemMass.NORMAL && settings.massBasedLavaBuoyancy();
+    }
+
+    @Unique
+    private Config.Extensions dropz$extensions() {
+        return level().isClientSide() ? DropzNetwork.extensionRules() : Config.gameplay().extensions();
+    }
+
+    @Unique
     private ItemMass dropz$resolveMass(ItemStack stack) {
-        var settings = level().isClientSide() ? DropzNetwork.extensionRules() : Config.gameplay().extensions();
+        var settings = dropz$extensions();
         var item = stack.getItem();
         int revision = ItemPhysicsMaterial.revision();
         if (item == dropz$massItem && revision == dropz$massRevision && settings.variableItemMass() == dropz$variableMass) {
@@ -445,6 +531,8 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void dropz$checkWaterEntry(CallbackInfo callback) {
+        if (dropz$leashData != null && level() instanceof ServerLevel server) ItemLeashes.tick((ItemEntity) (Object) this, server);
+        if (dropz$intent != null && level().getGameTime() >= dropz$intent.expires()) dropz$intent = null;
         var body = dropz$body;
         if (body == null || !body.isInWorld() || !Dropz.isEnabled(level())) {
             return;
@@ -471,7 +559,7 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
 
     @Inject(method = "playerTouch", at = @At("HEAD"), cancellable = true)
     private void dropz$checkPersonalPickupMode(Player player, CallbackInfo callback) {
-        if (!level().isClientSide() && !ServerPickup.allowsTouch((ItemEntity) (Object) this, player)) {
+        if (dropz$leashData != null || !level().isClientSide() && !ServerPickup.allowsTouch((ItemEntity) (Object) this, player)) {
             callback.cancel();
         }
     }
@@ -492,13 +580,15 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
         }
 
         boolean buoyant = dropz$buoyancyEnabled();
-        boolean lavaResistant = fireImmune();
+        var settings = dropz$extensions();
+        var mass = dropz$resolveMass(stack);
+        boolean lavaPhysics = dropz$lavaPhysics(mass, settings);
         boolean buoyancyChanged = dropz$buoyant != buoyant;
-        if (buoyancyChanged || dropz$lavaResistant != lavaResistant) {
+        if (buoyancyChanged || dropz$lavaPhysics != lavaPhysics) {
             dropz$buoyant = buoyant;
-            dropz$lavaResistant = lavaResistant;
+            dropz$lavaPhysics = lavaPhysics;
             body.getSpace().updateEntityBody(body, simulationBody -> {
-                simulationBody.setLavaPhysicsEnabled(lavaResistant);
+                simulationBody.setLavaPhysicsEnabled(lavaPhysics);
                 simulationBody.setBuoyancyType(buoyant ? ElementRigidBody.BuoyancyType.WATER : ElementRigidBody.BuoyancyType.NONE);
                 if (buoyancyChanged || simulationBody.getWaterImmersion() > 0 || simulationBody.getLavaImmersion() > 0) {
                     simulationBody.activate();
@@ -506,20 +596,25 @@ public abstract class ItemEntityMixin extends Entity implements EntityPhysicsEle
             });
         }
 
-        var mass = dropz$resolveMass(stack);
-        if (mass != dropz$mass) {
-            dropz$mass = mass;
-            body.getSpace().updateEntityBody(body, target -> {
-                target.setMass(mass.mass());
-                target.setWaterDisplacementVolume(mass.mass() / 550f);
-                target.activate();
-            });
-        }
         var material = dropz$material(stack);
-        if (material != dropz$material) {
+        if (mass != dropz$mass || material != dropz$material || settings != dropz$appliedSettings) {
+            boolean massChanged = mass != dropz$mass;
+            boolean materialChanged = material != dropz$material;
+            var previous = dropz$appliedSettings;
+            boolean liquidsChanged = settings.massBasedWaterBuoyancy() != previous.massBasedWaterBuoyancy()
+                    || settings.massBasedLavaBuoyancy() != previous.massBasedLavaBuoyancy();
+            dropz$mass = mass;
             dropz$material = material;
+            dropz$appliedSettings = settings;
             int variation = getUUID().hashCode();
-            body.getSpace().updateEntityBody(body, target -> material.apply(target, variation));
+            body.getSpace().updateEntityBody(body, target -> {
+                if (massChanged) target.setMass(mass.mass());
+                if (materialChanged) material.apply(target, variation);
+                mass.applyEnvironment(target, settings, material);
+                if (massChanged || liquidsChanged && (target.getWaterImmersion() > 0 || target.getLavaImmersion() > 0)) {
+                    target.activate();
+                }
+            });
         }
         boolean stackChanged = !ItemStack.isSameItemSameComponents(dropz$lastStack, stack);
         var space = body.getSpace();

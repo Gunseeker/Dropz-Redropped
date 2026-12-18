@@ -5,6 +5,9 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "common.ItemEntityMixin",
+    "common.HopperLeashMixin",
+    "common.DispenserLaunchMixin",
+    "common.FishingHookMixin",
     "common.ArrowInterceptionMixin",
     "common.ProjectileSweepMixin",
     "common.ProjectileInterceptionMixin",

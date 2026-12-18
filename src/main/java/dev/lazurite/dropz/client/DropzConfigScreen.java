@@ -36,6 +36,15 @@ public final class DropzConfigScreen extends Screen {
     private boolean itemStatusEffects;
     private boolean interception;
     private boolean redstone;
+    private boolean variableMass;
+    private boolean waterMass;
+    private boolean lavaMass;
+    private boolean knockback;
+    private boolean punching;
+    private boolean leashing;
+    private boolean dispensing;
+    private float slowMotionSpeed;
+    private float dispenserStrength;
 
     private boolean showCharge;
     private boolean chargeSounds;
@@ -59,7 +68,7 @@ public final class DropzConfigScreen extends Screen {
     protected void init() {
         contentWidth = Math.min(360, width - 32);
         left = (width - contentWidth) / 2;
-        int tabWidth = (contentWidth - 8) / Page.values().length;
+        int tabWidth = (contentWidth - 4 * (Page.values().length - 1)) / Page.values().length;
         int tabX = left;
         for (var tab : Page.values()) {
             var button = Button.builder(label(tab.id), widget -> {
@@ -76,6 +85,8 @@ public final class DropzConfigScreen extends Screen {
             case PICKUP -> pickup();
             case PHYSICS -> physics();
             case IMPACTS -> impacts();
+            case MOTION -> motion();
+            case ACTIONS -> actions();
         }
         int actionWidth = (contentWidth - 8) / 3;
         int footer = height - 29;
@@ -133,6 +144,26 @@ public final class DropzConfigScreen extends Screen {
         toggle("projectile_interactions", projectileInteractions, editGameplay, value -> projectileInteractions = value);
         toggle("projectile_interception", interception, editGameplay, value -> interception = value);
         toggle("redstone_interactions", redstone, editGameplay, value -> redstone = value);
+    }
+
+    private void motion() {
+        toggle("variable_item_mass", variableMass, editGameplay, value -> variableMass = value);
+        toggle("mass_water", waterMass, editGameplay, value -> waterMass = value);
+        toggle("mass_lava", lavaMass, editGameplay, value -> lavaMass = value);
+        slider("slow_motion_speed", slowMotionSpeed, 0.25, 1, value -> Math.round(value * 100) + "%",
+                value -> slowMotionSpeed = Math.round(value * 100) / 100f, editGameplay);
+    }
+
+    private void actions() {
+        toggle("thrown_knockback", knockback, editGameplay, value -> knockback = value);
+        toggle("item_punching", punching, editGameplay, value -> punching = value);
+        toggle("item_leashing", leashing, editGameplay, value -> leashing = value);
+        toggle("dispenser_launching", dispensing, editGameplay, value -> {
+            dispensing = value;
+            rebuildWidgets();
+        });
+        slider("dispenser_strength", dispenserStrength, 0.2, 2.5, value -> String.format(Locale.ROOT, "%.2f", value),
+                value -> dispenserStrength = Math.round(value * 100) / 100f, editGameplay && dispensing);
     }
 
     private void toggle(String key, boolean current, boolean enabled, java.util.function.Consumer<Boolean> onChange) {
@@ -207,6 +238,12 @@ public final class DropzConfigScreen extends Screen {
                     redstone = gameplay.redstoneInteractions();
                 }
             }
+            case MOTION -> {
+                if (editGameplay) resetMotion(Config.Extensions.DEFAULT);
+            }
+            case ACTIONS -> {
+                if (editGameplay) resetActions(Config.Extensions.DEFAULT);
+            }
         }
         saveFailed = false;
         rebuildWidgets();
@@ -214,7 +251,8 @@ public final class DropzConfigScreen extends Screen {
 
     private void save() {
         if (editGameplay && !Config.save(new Config.Gameplay(normalStrength, sneakingThrows, chargedThrowing, chargeInterval,
-                mergeItems, buoyancy, allowPersonalPickup, entityInteractions, projectileInteractions, specialItemPhysics, itemStatusEffects, interception, redstone))) {
+                mergeItems, buoyancy, allowPersonalPickup, entityInteractions, projectileInteractions, specialItemPhysics, itemStatusEffects, interception, redstone,
+                new Config.Extensions(variableMass, waterMass, lavaMass, slowMotionSpeed, knockback, punching, leashing, dispensing, dispenserStrength)))) {
             saveFailed = true;
             return;
         }
@@ -239,6 +277,24 @@ public final class DropzConfigScreen extends Screen {
         itemStatusEffects = editGameplay ? value.itemStatusEffects() : DropzNetwork.itemStatusEffects();
         interception = editGameplay ? value.projectileInterception() : DropzNetwork.projectileInterception();
         redstone = editGameplay ? value.redstoneInteractions() : DropzNetwork.redstoneInteractions();
+        var extensions = editGameplay || DropzNetwork.serverRules() == null ? value.extensions() : DropzNetwork.extensionRules();
+        resetMotion(extensions);
+        resetActions(extensions);
+    }
+
+    private void resetMotion(Config.Extensions value) {
+        variableMass = value.variableItemMass();
+        waterMass = value.massBasedWaterBuoyancy();
+        lavaMass = value.massBasedLavaBuoyancy();
+        slowMotionSpeed = value.slowMotionSpeed();
+    }
+
+    private void resetActions(Config.Extensions value) {
+        knockback = value.thrownItemKnockback();
+        punching = value.itemPunching();
+        leashing = value.itemLeashing();
+        dispensing = value.dispenserLaunching();
+        dispenserStrength = value.dispenserLaunchStrength();
     }
 
     private void setPreferences(ClientConfig.Preferences value) {
@@ -269,7 +325,7 @@ public final class DropzConfigScreen extends Screen {
     }
 
     private enum Page {
-        THROWING("throwing"), PICKUP("pickup"), PHYSICS("physics"), IMPACTS("impacts");
+        THROWING("throwing"), PICKUP("pickup"), PHYSICS("physics"), IMPACTS("impacts"), MOTION("motion"), ACTIONS("actions");
 
         private final String id;
 

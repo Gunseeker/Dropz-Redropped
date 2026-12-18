@@ -1,7 +1,8 @@
 {
   "replace": false,
   "values": [
+    "minecraft:slime_ball",
     "minecraft:slime_block",
-    "minecraft:slime_ball"
+    "minecraft:magma_cream"
   ]
 }

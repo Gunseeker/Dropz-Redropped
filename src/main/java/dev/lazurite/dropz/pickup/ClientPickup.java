@@ -1,6 +1,7 @@
 package dev.lazurite.dropz.pickup;
 
 import dev.lazurite.dropz.network.DropzNetwork;
+import dev.lazurite.dropz.physics.ItemLeashes;
 import dev.lazurite.dropz.util.ClientConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.InteractionHand;
@@ -19,6 +20,7 @@ public final class ClientPickup {
     public static void register() {
         var bus = NeoForge.EVENT_BUS;
         bus.addListener(ClientPickup::tick);
+        bus.addListener(ClientPickup::physicalAction);
         bus.addListener(ClientPickup::use);
         bus.addListener(ClientPickup::logout);
     }
@@ -36,6 +38,30 @@ public final class ClientPickup {
             PacketDistributor.sendToServer(new DropzNetwork.LegacyPickupPreference(preference.forLegacyServer()));
             sent = preference;
         }
+    }
+
+    private static void physicalAction(InputEvent.InteractionKeyMappingTriggered event) {
+        var client = Minecraft.getInstance();
+        var player = client.player;
+        var connection = client.getConnection();
+        if (player == null || player.isSpectator() || connection == null
+                || !connection.hasChannel(DropzNetwork.PhysicalAction.TYPE)) return;
+        var rules = DropzNetwork.extensionRules();
+        boolean attack = event.getKeyMapping() == client.options.keyAttack && rules.itemPunching();
+        boolean use = event.isUseItem() && rules.itemLeashing();
+        if (!attack && !use) return;
+        var hit = ItemTargeting.find(player);
+        if (hit == null || client.hitResult instanceof EntityHitResult vanilla
+                && vanilla.getEntity() != hit.item() && vanilla.getLocation().distanceToSqr(player.getEyePosition()) < hit.distanceSquared()) return;
+        var hand = event.getHand();
+        if (use && !ItemLeashes.wantsUse(player, hit.item(), hand)) {
+            if (hand != InteractionHand.MAIN_HAND || !ItemLeashes.wantsUse(player, hit.item(), InteractionHand.OFF_HAND)) return;
+            hand = InteractionHand.OFF_HAND;
+        }
+        var action = attack ? DropzNetwork.PhysicalAction.Action.PUNCH : DropzNetwork.PhysicalAction.Action.LEASH;
+        event.setCanceled(true);
+        event.setSwingHand(attack);
+        PacketDistributor.sendToServer(new DropzNetwork.PhysicalAction(action, hit.item().getId(), hand));
     }
 
     private static void use(InputEvent.InteractionKeyMappingTriggered event) {
@@ -59,7 +85,7 @@ public final class ClientPickup {
             return;
         }
         var itemHit = ItemTargeting.find(player);
-        if (itemHit == null || client.hitResult instanceof EntityHitResult entityHit
+        if (itemHit == null || ItemLeashes.restricted(itemHit.item()) || client.hitResult instanceof EntityHitResult entityHit
                 && entityHit.getLocation().distanceToSqr(player.getEyePosition()) < itemHit.distanceSquared()) {
             return;
         }

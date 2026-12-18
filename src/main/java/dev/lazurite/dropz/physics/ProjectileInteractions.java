@@ -7,6 +7,8 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.projectile.ItemSupplier;
+import net.minecraft.world.entity.projectile.FishingHook;
+import net.minecraft.world.entity.projectile.ThrownExperienceBottle;
 import net.minecraft.world.entity.projectile.ShulkerBullet;
 import net.minecraft.world.entity.projectile.SpectralArrow;
 import net.minecraft.world.entity.projectile.ThrownPotion;
@@ -158,15 +160,17 @@ public final class ProjectileInteractions {
         if (type == EntityType.ARROW || type == EntityType.SPECTRAL_ARROW) {
             return Response.EMBED;
         }
-        if (type == EntityType.SNOWBALL || type == EntityType.EGG || type == EntityType.SHULKER_BULLET) {
+        if (type == EntityType.SNOWBALL || type == EntityType.EGG || type == EntityType.SHULKER_BULLET
+                || type == EntityType.POTION || type == EntityType.EXPERIENCE_BOTTLE) {
             return Response.BREAK;
         }
         return Response.PASS;
     }
 
     public static ItemHit interception(Projectile projectile, Vec3 start, Vec3 terrainLimit, HitResult vanilla) {
-        if (projectile.level().isClientSide() || !Config.gameplay().projectileInterception()
-                || response(projectile) == Response.PASS || projectile.isRemoved()) {
+        boolean fishing = projectile instanceof FishingHook;
+        if (projectile.level().isClientSide() || projectile.isRemoved()
+                || !fishing && (!Config.gameplay().projectileInterception() || response(projectile) == Response.PASS)) {
             return null;
         }
         var end = terrainLimit;
@@ -184,6 +188,7 @@ public final class ProjectileInteractions {
         ItemTargeting.Hit best = null;
         for (var item : projectile.level().getEntitiesOfClass(ItemEntity.class,
                 new AABB(start, end).inflate(padding + 0.08), ItemEntity::isAlive)) {
+            if (fishing && ItemLeashes.restricted(item)) continue;
             var hit = ItemTargeting.intersect(item, start, end, padding);
             if (hit != null && hit.entryDistanceSquared() + 1.0e-8 < limit) {
                 best = hit;
@@ -246,6 +251,8 @@ public final class ProjectileInteractions {
             case AbstractArrow ignored -> 0.84f;
             case ThrownEgg ignored -> 0.8f;
             case Snowball ignored -> 0.8f;
+            case ThrownPotion ignored -> 0.75f;
+            case ThrownExperienceBottle ignored -> 0.55f;
             default -> 0.16f;
         };
     }
@@ -276,7 +283,7 @@ public final class ProjectileInteractions {
             if (offset.lengthSquared() > 0.0036f) {
                 offset.multLocal(0.06f / offset.length());
             }
-            simulated.applyImpulse(impulse, offset);
+            simulated.applyImpulse(impulse.multLocal(simulated.getTimeScale()), offset);
             var angular = simulated.getAngularVelocity(new Vector3f());
             if (angular.lengthSquared() > 256f) {
                 simulated.setAngularVelocity(angular.multLocal(16 / angular.length()));

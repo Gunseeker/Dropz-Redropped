@@ -866,13 +866,13 @@ public final class DropzGameTests {
         }
 
         var items = java.util.List.of(
-                spawnAt(helper, pool.above(2), new ItemStack(Items.NETHERITE_BLOCK), 0.2),
-                spawnAt(helper, pool.offset(3, 2, 0), new ItemStack(Items.NETHERITE_BLOCK), 0.2),
-                spawnAt(helper, pool.offset(6, 5, 0), new ItemStack(Items.NETHERITE_BLOCK), 0.05),
-                spawnAt(helper, pool.offset(9, 2, 0), new ItemStack(Items.NETHERITE_BLOCK), 0.2),
-                spawnAt(helper, pool.offset(12, 4, 0), new ItemStack(Items.NETHERITE_SWORD), 0.08));
+                spawnAt(helper, pool.above(2), new ItemStack(Items.STONE), 0.2),
+                spawnAt(helper, pool.offset(3, 2, 0), new ItemStack(Items.STONE), 0.2),
+                spawnAt(helper, pool.offset(6, 5, 0), new ItemStack(Items.STONE), 0.05),
+                spawnAt(helper, pool.offset(9, 2, 0), new ItemStack(Items.STONE), 0.2),
+                spawnAt(helper, pool.offset(12, 4, 0), new ItemStack(Items.IRON_SWORD), 0.08));
         var tag = "dropz_liquid_calibration";
-        items.forEach(item -> item.addTag(tag));
+        items.forEach(item -> { item.addTag(tag); protectCalibrationItem(item); });
         var equipment = EntityPhysicsElement.get(items.getLast()).getRigidBody();
         equipment.getSpace().updateEntityBody(equipment, body -> {
             body.setLinearVelocity(new Vector3f(0.8f, -5.5f, -0.5f));
@@ -968,8 +968,9 @@ public final class DropzGameTests {
             if (i >= 3) {
                 net.minecraft.world.level.block.BubbleColumnBlock.updateColumn(level, column.above(), bases.get(i).defaultBlockState());
             }
-            var item = spawnAt(helper, column.above(3), new ItemStack(Items.NETHERITE_BLOCK), 0.06);
+            var item = spawnAt(helper, column.above(3), new ItemStack(Items.STONE), 0.06);
             item.addTag(tag);
+            protectCalibrationItem(item);
             items.add(item);
         }
 
@@ -1049,8 +1050,8 @@ public final class DropzGameTests {
         var origin = new BlockPos(-351, 104, -269);
         var tickets = new java.util.ArrayList<ChunkPos>();
         var items = new java.util.ArrayList<ItemEntity>();
-        var stacks = java.util.List.of(Items.NETHERITE_BLOCK, Items.NETHERITE_BLOCK, Items.DIAMOND,
-                Items.NETHERITE_BLOCK, Items.NETHERITE_BLOCK, Items.NETHERITE_SWORD);
+        var stacks = java.util.List.of(Items.STONE, Items.STONE, Items.DIAMOND,
+                Items.STONE, Items.STONE, Items.IRON_SWORD);
         int[] heights = {2, 8, 2, 2, 8, 2};
         var tag = "dropz_deep_fluid_entry";
         for (int i = 0; i < heights.length; i++) {
@@ -1075,6 +1076,7 @@ public final class DropzGameTests {
             item.setNeverPickUp();
             item.addTag(tag);
             helper.assertTrue(level.addFreshEntity(item), "Could not spawn pool entry probe");
+            protectCalibrationItem(item);
             items.add(item);
         }
         var bodies = items.stream().map(item -> EntityPhysicsElement.get(item).getRigidBody()).toList();
@@ -1155,6 +1157,11 @@ public final class DropzGameTests {
                     tickets.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, false));
                 })
                 .thenSucceed();
+    }
+
+    private static void protectCalibrationItem(ItemEntity item) {
+        dev.lazurite.dropz.effect.ItemEffects.apply(item, new net.minecraft.world.effect.MobEffectInstance(
+                net.minecraft.world.effect.MobEffects.FIRE_RESISTANCE, 1200, 0, false, false));
     }
 
     @GameTest(template = "empty", timeoutTicks = 900)
@@ -1484,7 +1491,7 @@ public final class DropzGameTests {
             world.addNewPlayer(player);
             ServerPickup.setPreference(player, PickupMode.DISABLED);
             pushers.add(player);
-            var target = spawnAt(helper, floor.offset(2, 1, i * 2), new ItemStack(Items.WHITE_WOOL, i + 1), 0.2);
+            var target = spawnAt(helper, floor.offset(2, 1, i * 2), new ItemStack(Items.SMOOTH_STONE, i + 1), 0.2);
             target.addTag(tag);
             targets.add(target);
         }
@@ -1977,7 +1984,7 @@ public final class DropzGameTests {
         };
         clearCalibrationLane.run();
         for (int i = 0; i < launch.length; i++) {
-            var item = spawnAt(helper, floor.offset(1, 1, i * 2), new ItemStack(Items.WHITE_WOOL, i + 1), 0.25);
+            var item = spawnAt(helper, floor.offset(1, 1, i * 2), new ItemStack(Items.SMOOTH_STONE, i + 1), 0.25);
             item.addTag(tag);
             items.add(item);
         }

@@ -162,6 +162,18 @@
     "minecraft:music_disc_relic",
     "minecraft:music_disc_creator",
     "minecraft:music_disc_creator_music_box",
-    "minecraft:music_disc_precipice"
+    "minecraft:music_disc_precipice",
+    {
+      "required": false,
+      "id": "minecraft:cactus_flower"
+    },
+    {
+      "required": false,
+      "id": "minecraft:short_dry_grass"
+    },
+    {
+      "required": false,
+      "id": "minecraft:tall_dry_grass"
+    }
   ]
 }

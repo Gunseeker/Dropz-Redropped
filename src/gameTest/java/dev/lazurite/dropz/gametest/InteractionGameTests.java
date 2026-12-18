@@ -52,10 +52,10 @@ public final class InteractionGameTests {
         }
         for (var item : List.of(Items.PAPER, Items.MAP, Items.FILLED_MAP, Items.NAME_TAG, Items.FEATHER, Items.ELYTRA)) {
             helper.assertValueEqual(ItemPhysicsMaterial.forStack(new ItemStack(item), true).properties(),
-                    SLOW_FALLING | FLUTTERING, "Shared light item profile");
+                    FLUTTERING, "Shared light item profile");
         }
         for (var item : List.of(Items.PHANTOM_MEMBRANE, Items.WIND_CHARGE)) {
-            helper.assertValueEqual(ItemPhysicsMaterial.forStack(new ItemStack(item), true).properties(), SLOW_FALLING, "Slow only");
+            helper.assertValueEqual(ItemPhysicsMaterial.forStack(new ItemStack(item), true).properties(), SLOW_MOTION, "Slow motion only");
         }
         helper.assertValueEqual(ItemPhysicsMaterial.forStack(new ItemStack(Items.HONEY_BLOCK), true).properties(), STICKY, "Honey profile");
         var item = area.drop(origin, stack, 2.5);
@@ -74,9 +74,12 @@ public final class InteractionGameTests {
         var origin = new BlockPos(1110, 144, -688);
         var area = new MaterialGameTests.Fixture(helper, origin, "arrow_ordering");
         for (int x = -1; x <= 8; x++) area.floor(origin.east(x), Blocks.STONE);
-        var near = area.drop(origin.east(2), Items.WHITE_WOOL, 1.35);
-        var far = area.drop(origin.east(4), Items.BLACK_WOOL, 1.35);
+        var near = area.drop(origin.east(2), Items.STONE, 1.35);
+        var far = area.drop(origin.east(4), Items.POLISHED_ANDESITE, 1.35);
         var level = helper.getLevel();
+        area.cleanOldDrops();
+        level.getEntitiesOfClass(net.minecraft.world.entity.animal.Pig.class, new AABB(origin).inflate(8)).forEach(pig -> pig.discard());
+        level.getEntitiesOfClass(ItemEntity.class, new AABB(origin).inflate(8), item -> item.getItem().is(Items.ARROW)).forEach(ItemEntity::discard);
         var victim = EntityType.PIG.create(level);
         victim.setNoAi(true);
         victim.setPos(origin.getX() + 5.5, origin.getY() + 1.0, origin.getZ() + 0.5);

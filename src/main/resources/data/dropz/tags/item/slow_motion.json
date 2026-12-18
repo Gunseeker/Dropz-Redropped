@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:ender_eye",
+    "minecraft:wind_charge",
+    "minecraft:phantom_membrane"
+  ]
+}

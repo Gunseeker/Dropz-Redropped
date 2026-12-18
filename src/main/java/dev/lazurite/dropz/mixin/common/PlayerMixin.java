@@ -2,6 +2,7 @@ package dev.lazurite.dropz.mixin.common;
 
 import com.jme3.math.Vector3f;
 import dev.lazurite.dropz.throwing.ServerThrowing;
+import dev.lazurite.dropz.physics.ItemImpacts;
 import dev.lazurite.dropz.throwing.ThrowStrength;
 import dev.lazurite.dropz.util.Config;
 import dev.lazurite.rayon.api.EntityPhysicsElement;
@@ -35,6 +36,7 @@ public class PlayerMixin {
         var velocity = level == 0 ? ThrowStrength.normalVelocity(item.getDeltaMovement(), Config.gameplay().normalDropStrength())
                 : direction.scale(ThrowStrength.speed(level));
         if (level > 0) {
+            ItemImpacts.markThrown(item, player);
             var position = item.position().add(direction.scale(0.05)).add(0, item.getEyeHeight(), 0);
             item.absMoveTo(position.x, position.y, position.z);
         }
@@ -43,7 +45,9 @@ public class PlayerMixin {
                 (float) Math.toRadians(random.nextInt(180)), (float) Math.toRadians(random.nextInt(180)));
         body.setPhysicsRotation(Convert.toBullet(rotation));
         body.setAngularVelocity(new Vector3f(random.nextInt(8) - 4, random.nextInt(8) - 4, random.nextInt(8) - 4));
-        body.setLinearVelocity(Convert.toBullet(velocity));
-        item.setDeltaMovement(velocity.scale(0.05));
+        float timeScale = body.getTimeScale();
+        body.setAngularVelocity(body.getAngularVelocity(new Vector3f()).multLocal(timeScale));
+        body.setLinearVelocity(Convert.toBullet(velocity.scale(timeScale)));
+        item.setDeltaMovement(velocity.scale(0.05 * timeScale));
     }
 }
