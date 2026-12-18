@@ -23,9 +23,9 @@ import static dev.lazurite.dropz.gametest.MaterialGameTests.body;
 @GameTestHolder("dropz_test")
 @PrefixGameTestTemplate(false)
 public final class RefinedMaterialGameTests {
-    @GameTest(template = "empty", timeoutTicks = 1150)
+    @GameTest(template = "empty", batch = "honey_contacts", timeoutTicks = 1150)
     public static void honeyAbsorbsElasticContactsAndSetsDownNaturally(GameTestHelper helper) {
-        var p = new BlockPos(958, 144, -531);
+        var p = new BlockPos(958, 225, -531);
         var area = new MaterialGameTests.Fixture(helper, p, "honey_contacts");
         var floors = List.of(Blocks.STONE, Blocks.SLIME_BLOCK, Blocks.HONEY_BLOCK, Blocks.STONE, Blocks.HONEY_BLOCK,
                 Blocks.STONE, Blocks.HONEY_BLOCK, Blocks.STONE, Blocks.HONEY_BLOCK);
@@ -35,11 +35,11 @@ public final class RefinedMaterialGameTests {
         for (int i = 0; i < types.size(); i++) {
             var floor = p.south(i * 5);
             for (int x = -2; x < 13; x++) {
-                for (int z = -1; z <= 1; z++) {
+                for (int z = -2; z <= 2; z++) {
                     area.floor(floor.offset(x, 0, z), floors.get(i));
                 }
             }
-            var item = area.drop(floor, types.get(i), i == 8 ? 1.24 : 5.5);
+            var item = area.drop(floor, types.get(i), 1.24);
             item.setNeverPickUp();
             items.add(item);
         }
@@ -48,24 +48,45 @@ public final class RefinedMaterialGameTests {
         var apex = new double[items.size()];
         var bouncing = new boolean[items.size()];
         var asleep = new int[items.size()];
-        var afterSlide = new double[3];
+        var slidingProbes = List.of(items.get(0), items.get(2), items.get(7));
+        var beforeSlide = new double[slidingProbes.size()];
+        var afterSlide = new double[slidingProbes.size()];
         var tick = new int[1];
-        helper.startSequence().thenExecuteFor(280, () -> {
-            int t = ++tick[0];
-            if (t < 15) area.cleanOldDrops();
+        area.cleanOldDrops();
+        helper.startSequence().thenWaitUntil(() -> {
+            MaterialGameTests.awaitPhysics(body(items.getFirst()));
             for (int i = 0; i < items.size(); i++) {
-                var item = items.get(i);
-                if (!body(item).isInWorld()) continue;
-                float velocity = body(item).getLinearVelocity(new Vector3f()).y;
+                var rigid = body(items.get(i));
+                helper.assertTrue(rigid.isInWorld() && rigid.getSpace().getTerrainObjectAt(p.south(i * 5)).isPresent(),
+                        "Each bounce lane needs an initialized body and terrain collider");
+            }
+        }).thenExecute(() -> {
+            for (int i = 0; i < items.size() - 1; i++) {
+                var rigid = body(items.get(i));
+                var floor = p.south(i * 5);
+                rigid.getSpace().updateEntityBody(rigid, target -> {
+                    target.setPhysicsLocation(new Vector3f(floor.getX() + 0.5f, floor.getY() + 5.5f, floor.getZ() + 0.5f));
+                    target.setLinearVelocity(Vector3f.ZERO);
+                    target.setAngularVelocity(Vector3f.ZERO);
+                    target.activate();
+                });
+            }
+        }).thenExecuteFor(280, () -> {
+            int t = ++tick[0];
+            MaterialGameTests.awaitPhysics(body(items.getFirst()));
+            for (int i = 0; i < items.size(); i++) {
+                var rigid = body(items.get(i));
+                if (!rigid.isInWorld()) continue;
+                float velocity = rigid.getLinearVelocity(new Vector3f()).y;
                 if (velocity > 0.12f) {
                     bouncing[i] = true;
-                    apex[i] = Math.max(apex[i], item.getY() - p.getY() - 1);
+                    apex[i] = Math.max(apex[i], rigid.getPhysicsLocation(new Vector3f()).y - p.getY() - 1);
                 } else if (bouncing[i]) {
                     if (apex[i] > 0.21) peaks.get(i).add(apex[i]);
                     bouncing[i] = false;
                     apex[i] = 0;
                 }
-                if (asleep[i] == 0 && !body(item).isActive()) asleep[i] = t;
+                if (asleep[i] == 0 && !rigid.isActive()) asleep[i] = t;
             }
         }).thenExecute(() -> {
             Dropz.LOGGER.info("DROPZ HONEY BOUNCE: stone/slime/honey wool, stone/honey ball, stone/honey slime block, honey on stone, gentle wool on honey: {} sleep {}", peaks, Arrays.toString(asleep));
@@ -76,20 +97,24 @@ public final class RefinedMaterialGameTests {
                         "Honey did not sufficiently damp probe " + i + ": " + peaks.get(i));
                 helper.assertTrue(asleep[i] > 0 && asleep[i] < 230, "Honey probe did not sleep " + i);
             }
-            for (int i : new int[]{0, 2, 7}) {
-                var item = items.get(i);
+            for (int i = 0; i < slidingProbes.size(); i++) {
+                var item = slidingProbes.get(i);
                 var body = body(item);
+                beforeSlide[i] = body.getPhysicsLocation(new Vector3f()).x;
                 body.getSpace().updateEntityBody(body, target -> {
                     target.setLinearVelocity(new Vector3f(5, 0, 0));
                     target.activate();
                 });
             }
-        }).thenIdle(52).thenExecute(() -> {
-            for (int i = 0; i < 3; i++) {
-                afterSlide[i] = items.get(new int[]{0, 2, 7}[i]).getX() - p.getX() - 0.5;
+            MaterialGameTests.awaitPhysics(body(slidingProbes.getFirst()));
+        }).thenWaitUntil(() -> helper.assertTrue(slidingProbes.stream().noneMatch(item -> body(item).isActive()),
+                "The three slide probes must come to rest")).thenExecute(() -> {
+            for (int i = 0; i < slidingProbes.size(); i++) {
+                afterSlide[i] = body(slidingProbes.get(i)).getPhysicsLocation(new Vector3f()).x - beforeSlide[i];
             }
-            Dropz.LOGGER.info("DROPZ HONEY SLIDE: wool on stone, wool on honey, honey on stone {}", Arrays.toString(afterSlide));
-            helper.assertTrue(afterSlide[0] > 0.6 && afterSlide[1] < afterSlide[0] * 0.72 && afterSlide[2] < afterSlide[0] * 0.72,
+            Dropz.LOGGER.info("DROPZ HONEY SLIDE: stone on stone, stone on honey, honey on stone {}", Arrays.toString(afterSlide));
+            helper.assertTrue(afterSlide[0] > 0.6 && afterSlide[1] > 0.05 && afterSlide[2] > 0.05
+                            && afterSlide[1] < afterSlide[0] * 0.72 && afterSlide[2] < afterSlide[0] * 0.72,
                     "Honey should move when pushed and lose horizontal momentum faster on contact");
             area.close();
         }).thenSucceed();
