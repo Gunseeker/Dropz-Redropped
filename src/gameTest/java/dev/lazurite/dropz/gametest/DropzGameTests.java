@@ -1607,7 +1607,7 @@ public final class DropzGameTests {
                 .thenSucceed();
     }
 
-    @GameTest(template = "empty", timeoutTicks = 1000)
+    @GameTest(template = "empty", batch = "piston_contacts", timeoutTicks = 1000)
     public static void liftsAndLaunchesDropsWithMovingPistonShapes(GameTestHelper helper) {
         var level = helper.getLevel();
         var origin = new BlockPos(-536, 118, -352);
@@ -1689,6 +1689,7 @@ public final class DropzGameTests {
                     }
                 })
                 .thenExecuteFor(28, () -> {
+                    MaterialGameTests.awaitPhysics(EntityPhysicsElement.get(drops.getFirst()).getRigidBody());
                     for (int i = 0; i < drops.size(); i++) {
                         var item = drops.get(i);
                         var velocity = EntityPhysicsElement.get(item).getRigidBody().getLinearVelocity(new Vector3f());
