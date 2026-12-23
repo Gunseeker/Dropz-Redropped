@@ -81,16 +81,17 @@ public final class DropPerformanceGameTests {
         sequence.thenSucceed();
     }
 
-    private static final class Probe {
+    static final class Probe {
         private final GameTestHelper helper;
         private final BlockPos origin;
         private final int count;
         private final String mode;
-        private final long[] ticks = new long[90];
+        private final long[] ticks = new long[120];
         private final float[] airborneSpeed = new float[4];
         private final com.jme3.math.Vector3f velocity = new com.jme3.math.Vector3f();
         private final List<ItemEntity> items = new ArrayList<>();
         private final List<net.minecraft.world.entity.projectile.Projectile> projectiles = new ArrayList<>();
+        private final List<net.minecraft.world.entity.LivingEntity> pushers = new ArrayList<>();
         private MaterialGameTests.Fixture area;
         private int index;
         private int active;
@@ -101,8 +102,9 @@ public final class DropPerformanceGameTests {
         private long workerCpuStart;
         private long workerAllocatedStart;
         private long workerId;
+        private long serverCpuStart;
 
-        private Probe(GameTestHelper helper, BlockPos origin, int count, String mode) {
+        Probe(GameTestHelper helper, BlockPos origin, int count, String mode) {
             this.helper = helper;
             this.origin = origin;
             this.count = count;
@@ -117,20 +119,60 @@ public final class DropPerformanceGameTests {
                     area.floor(origin.offset(x, 0, z), Blocks.STONE);
                 }
             }
+            if (mode.equals("water")) preparePool(2 * width);
             area.cleanOldDrops();
-            var light = mode.equals("mixed_mass")
+            var light = mode.equals("mixed_mass") || mode.equals("mixed_contact") || mode.equals("water")
                     ? List.of(Items.SHORT_GRASS, Items.POPPY, Items.PAPER, Items.COBWEB, Items.SHIELD, Items.STONE,
                             Items.IRON_BLOCK, Items.GOLD_BLOCK, Items.WIND_CHARGE, Items.PHANTOM_MEMBRANE)
                     : List.of(Items.PAPER, Items.ELYTRA, Items.FEATHER, Items.PHANTOM_MEMBRANE);
             for (int i = 0; i < count; i++) {
                 boolean dense = mode.equals("dense");
-                var type = mode.equals("ordinary") || dense ? Items.WHITE_WOOL : light.get(i % light.size());
-                int column = dense ? i / 10 : i;
+                var type = mode.equals("ordinary") || mode.equals("sleeping") || dense ? Items.WHITE_WOOL
+                        : mode.equals("entities") ? Items.STONE : light.get(i % light.size());
+                int column = dense ? i / 10 : mode.equals("mixed_contact") ? i / 5 : i;
                 var pos = origin.offset(column % width * 2, 0, column / width * 2);
-                double height = dense ? 1.55 + i % 10 * 0.035 : mode.equals("ordinary") ? 12 : 24;
+                double height = switch (mode) {
+                    case "dense" -> 1.55 + i % 10 * 0.035;
+                    case "mixed_contact" -> 2 + i % 5 * 0.28;
+                    case "ordinary" -> 12;
+                    case "sleeping", "entities" -> 1.24;
+                    case "water" -> 4;
+                    default -> 24;
+                };
                 var item = area.drop(pos, type, height);
                 if (!dense) item.setNeverPickUp();
                 items.add(item);
+                if (mode.equals("entities") && i % 6 == 0) addPusher(pos);
+            }
+        }
+
+        private void preparePool(int size) {
+            var level = helper.getLevel();
+            for (int x = -1; x <= size; x++) {
+                for (int z = -1; z <= size; z++) {
+                    for (int y = 1; y <= 2; y++) {
+                        var at = origin.offset(x, y, z);
+                        area.force(at);
+                        var wall = x == -1 || z == -1 || x == size || z == size;
+                        level.setBlock(at, (wall ? Blocks.STONE : Blocks.WATER).defaultBlockState(), 2);
+                    }
+                }
+            }
+        }
+
+        private void addPusher(BlockPos pos) {
+            var level = helper.getLevel();
+            var pig = net.minecraft.world.entity.EntityType.PIG.create(level);
+            pig.setNoAi(true);
+            pig.setPersistenceRequired();
+            pig.setPos(pos.getX() + 0.2, pos.getY() + 1, pos.getZ() + 0.5);
+            helper.assertTrue(level.addFreshEntity(pig), "Could not spawn a benchmark entity");
+            pushers.add(pig);
+        }
+
+        void moveEntities() {
+            for (var pig : pushers) {
+                pig.setPos(pig.getX() + (index % 12 < 6 ? 0.10 : -0.10), pig.getY(), pig.getZ());
             }
         }
 
@@ -141,9 +183,14 @@ public final class DropPerformanceGameTests {
             index = 0;
             workerId = body(items.getFirst()).getSpace().getWorkerThread().threadId();
             allocationStart = allocatedBytes(Thread.currentThread().threadId());
+            serverCpuStart = ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();
             workerAllocatedStart = allocatedBytes(workerId);
             workerCpuStart = ManagementFactory.getThreadMXBean().getThreadCpuTime(workerId);
             gcStart = gcMillis();
+        }
+
+        void awaitPhysics() {
+            MaterialGameTests.awaitPhysics(body(items.getFirst()));
         }
 
         void waitForSleep() {
@@ -225,7 +272,23 @@ public final class DropPerformanceGameTests {
             }
         }
 
+        void finishSample(String workload, int round, int substeps) {
+            var bean = ManagementFactory.getThreadMXBean();
+            long serverCpu = bean.getCurrentThreadCpuTime() - serverCpuStart;
+            long workerCpu = bean.getThreadCpuTime(workerId) - workerCpuStart;
+            long serverBytes = allocatedBytes(Thread.currentThread().threadId()) - allocationStart;
+            long workerBytes = allocatedBytes(workerId) - workerAllocatedStart;
+            long gc = gcMillis() - gcStart;
+            Arrays.sort(ticks, 0, index);
+            double median = (ticks[(index - 1) / 2] + ticks[index / 2]) / 2e6;
+            double p95 = ticks[(int) Math.ceil(index * 0.95) - 1] / 1e6;
+            Dropz.LOGGER.info("DROPZ SAMPLE {} round={} ticks={} median={} p95={} serverCpu={} workerCpu={} serverBytes={} workerBytes={} gc={} active={} sleeping={} substeps={}",
+                    workload, round, index, median, p95, serverCpu / (index * 1e6), workerCpu / (index * 1e6),
+                    serverBytes / index, workerBytes / index, gc, sampledActive, sampledSleeping, substeps);
+        }
+
         void remove() {
+            pushers.forEach(net.minecraft.world.entity.Entity::discard);
             projectiles.forEach(net.minecraft.world.entity.Entity::discard);
             area.close();
         }

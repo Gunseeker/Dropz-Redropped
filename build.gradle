@@ -15,7 +15,10 @@ def rayon = "dev.lazurite:rayon-neoforge:${rayon_version}"
 def bullet = "com.github.stephengold:Libbulletjme:${libbulletjme_version}"
 def compatibilityMods = providers.gradleProperty('compatibilityMods')
 def baselinePackage = providers.gradleProperty('baselinePackage')
-def performanceDirectory = file(baselinePackage.isPresent() ? 'run/perf-baseline' : 'run/perf-current')
+def investigationRun = providers.gradleProperty('perfRun')
+def investigationPackage = providers.gradleProperty('perfPackage')
+def performanceDirectory = file(investigationRun.map { 'run/perf-investigation/' + it }
+        .getOrElse(baselinePackage.isPresent() ? 'run/perf-baseline' : 'run/perf-current'))
 def testDirectory = { String name -> file("run/${compatibilityMods.isPresent() ? 'compat-' : ''}${name}") }
 
 repositories {
@@ -87,8 +90,16 @@ neoForge {
             gameDirectory = performanceDirectory
             sourceSet = sourceSets.gameTest
             loadedMods = [mods.dropz_test]
-            systemProperty 'neoforge.enabledGameTestNamespaces', 'dropz_perf,dropz_weapon'
+            systemProperty 'neoforge.enabledGameTestNamespaces', investigationRun.isPresent() ? 'dropz_profile' : 'dropz_perf,dropz_weapon'
             systemProperty 'dropz.baseline', String.valueOf(baselinePackage.isPresent())
+            if (investigationRun.isPresent()) {
+                systemProperty 'dropz.perf.order', providers.gradleProperty('perfOrder').getOrElse('0')
+                systemProperty 'dropz.perf.completeSteps', String.valueOf(providers.gradleProperty('perfCompleteSteps').isPresent())
+                jvmArguments.addAll('-Xms2g', '-Xmx2g')
+                if (providers.gradleProperty('perfRecording').isPresent()) {
+                    jvmArgument '-XX:StartFlightRecording=settings=profile,filename=profile.jfr,dumponexit=true'
+                }
+            }
         }
         dedicatedSmokeServer {
             server()
@@ -126,9 +137,9 @@ tasks.named('processResources', ProcessResources) {
 }
 
 tasks.named('processGameTestResources', ProcessResources) {
-    def testedVersion = baselinePackage.isPresent() ? '1.6.0-alpha' : mod_version
+    def testedVersion = providers.gradleProperty('perfVersion').getOrElse(baselinePackage.isPresent() ? '1.6.0-alpha' : mod_version)
     inputs.property('tested_mod_version', testedVersion)
-    for (namespace in ['dropz_perf', 'dropz_weapon']) {
+    for (namespace in ['dropz_perf', 'dropz_weapon', 'dropz_profile']) {
         from('src/gameTest/resources/data/dropz_test/structure') { into "data/${namespace}/structure" }
     }
     filesMatching('META-INF/neoforge.mods.toml') {
@@ -167,9 +178,10 @@ tasks.named('runGameTestServer') {
 }
 
 def installPerformanceMod = tasks.register('installPerformanceMod', Copy) {
-    from(baselinePackage.isPresent() ? file(baselinePackage.get()) : tasks.named('jar'))
+    def packaged = investigationPackage.orElse(baselinePackage)
+    from(packaged.isPresent() ? file(packaged.get()) : tasks.named('jar'))
     into new File(performanceDirectory, 'mods')
-    doFirst { removeStalePhysicsJars(destinationDir, baselinePackage.isPresent() ? file(baselinePackage.get()).name : tasks.named('jar').get().archiveFileName.get()) }
+    doFirst { removeStalePhysicsJars(destinationDir, packaged.isPresent() ? file(packaged.get()).name : tasks.named('jar').get().archiveFileName.get()) }
 }
 tasks.named('runPerformanceServer') {
     dependsOn installPerformanceMod
