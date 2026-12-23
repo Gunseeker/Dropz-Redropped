@@ -28,11 +28,6 @@ public final class ItemEffectNetworking {
                 ItemEffects.updateAppearance(item, payload.flags(), payload.color());
             }
         });
-        registrar.playToClient(LegacyAppearance.TYPE, LegacyAppearance.CODEC, (payload, context) -> {
-            if (context.player().level().getEntity(payload.entityId()) instanceof ItemEntity item) {
-                ItemEffects.updateAppearance(item, payload.flags(), payload.color());
-            }
-        });
     }
 
     public static void broadcast(ItemEntity item, int flags, int color) {
@@ -57,8 +52,6 @@ public final class ItemEffectNetworking {
         }
         if (player.connection.hasChannel(Appearance.TYPE)) {
             PacketDistributor.sendToPlayer(player, payload);
-        } else if (player.connection.hasChannel(LegacyAppearance.TYPE)) {
-            PacketDistributor.sendToPlayer(player, new LegacyAppearance(payload.entityId(), payload.flags(), payload.color()));
         }
     }
 
@@ -70,18 +63,6 @@ public final class ItemEffectNetworking {
 
         @Override
         public Type<Appearance> type() {
-            return TYPE;
-        }
-    }
-
-    private record LegacyAppearance(int entityId, int flags, int color) implements CustomPacketPayload {
-        static final Type<LegacyAppearance> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Dropz.MODID, "item_effects"));
-        static final StreamCodec<RegistryFriendlyByteBuf, LegacyAppearance> CODEC = StreamCodec.composite(
-                ByteBufCodecs.VAR_INT, LegacyAppearance::entityId, ByteBufCodecs.VAR_INT, LegacyAppearance::flags,
-                ByteBufCodecs.INT, LegacyAppearance::color, LegacyAppearance::new);
-
-        @Override
-        public Type<LegacyAppearance> type() {
             return TYPE;
         }
     }

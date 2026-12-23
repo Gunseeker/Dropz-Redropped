@@ -218,19 +218,6 @@ public final class ItemEffects {
                         state.options[type.ordinal()] = entry.getInt("Options") & 1023;
                     }
                     access.dropz$setEffectState(state);
-                } else if (!saved.contains("Version")) {
-                    // 1.5.0-alpha stored five parallel slots in this fixed historical order.
-                    var ends = saved.getLongArray("Until");
-                    var options = saved.getIntArray("Options");
-                    var legacy = new Type[]{Type.GLOW, Type.HIDE, Type.SLOW, Type.LIFT, Type.FIRE};
-                    if (ends.length == legacy.length && options.length == legacy.length) {
-                        var state = new State(epoch);
-                        for (int i = 0; i < legacy.length; i++) {
-                            state.expires[legacy[i].ordinal()] = ends[i];
-                            state.options[legacy[i].ordinal()] = options[i] & 1023;
-                        }
-                        access.dropz$setEffectState(state);
-                    }
                 }
             }
         }

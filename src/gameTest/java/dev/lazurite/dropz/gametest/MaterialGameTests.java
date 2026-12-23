@@ -240,7 +240,8 @@ public final class MaterialGameTests {
         var previous = Config.gameplay();
         var changed = new Config.Gameplay(previous.normalDropStrength(), previous.enableSneakingThrows(),
                 previous.enableChargedThrowing(), previous.chargeTickInterval(), previous.doItemCombination(), previous.doBuoyancy(),
-                previous.allowPersonalPickupModes(), previous.enableEntityInteractions(), previous.enableProjectileInteractions(), false);
+                previous.allowPersonalPickupModes(), previous.enableEntityInteractions(), previous.enableProjectileInteractions(),
+                false, previous.itemStatusEffects(), previous.projectileInterception(), previous.redstoneInteractions(), previous.extensions());
         helper.startSequence().thenWaitUntil(() -> helper.assertTrue(body.isInWorld() && body.getFriction() < 0.2,
                 "Blue ice must start with the special body material")).thenExecute(() -> {
             helper.assertTrue(Config.save(changed), "Could not set the host option");

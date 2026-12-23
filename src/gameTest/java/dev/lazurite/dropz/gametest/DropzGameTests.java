@@ -693,8 +693,6 @@ public final class DropzGameTests {
         for (var mode : PickupMode.values()) {
             helper.assertValueEqual(PickupMode.fromId(mode.id()), mode, "Pickup preference round trip");
         }
-        helper.assertValueEqual(PickupMode.fromId("right_click"), PickupMode.USE, "Legacy use preference");
-        helper.assertValueEqual(PickupMode.fromId("sneak_or_right_click"), PickupMode.SNEAK_OR_USE, "Legacy either preference");
         var item = spawnAt(helper, floor.above(), new ItemStack(Items.AMETHYST_SHARD, 3), 0.15);
         item.setNoPickUpDelay();
         helper.startSequence()
@@ -742,26 +740,39 @@ public final class DropzGameTests {
         player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, item.position());
     }
 
-    @GameTest(template = "empty")
-    public static void migratesGameplayRulesAndHonorsHostPickupPolicy(GameTestHelper helper) {
-        var legacy = com.google.gson.JsonParser.parseString("""
-                {"yeetMultiplier":0,"doItemCombination":false,"doBuoyancy":false,"unrelated":"preserve"}
+    @GameTest(template = "empty", batch = "host_pickup_policy")
+    public static void readsCurrentRulesAndHonorsHostPickupPolicy(GameTestHelper helper) {
+        var document = com.google.gson.JsonParser.parseString("""
+                {"enableSneakingThrows":false,"doItemCombination":false,"doBuoyancy":false,"slowMotionSpeed":0.75}
                 """).getAsJsonObject();
-        var migrated = dev.lazurite.dropz.util.Config.Gameplay.read(legacy);
-        helper.assertTrue(!migrated.enableSneakingThrows() && !migrated.doItemCombination() && !migrated.doBuoyancy(),
-                "Legacy disabled settings must migrate");
-        helper.assertValueEqual(migrated.chargeTickInterval(), 5, "Legacy migration gives the default tick interval");
-        helper.assertValueEqual(migrated.normalDropStrength(), 1f, "Legacy migration gives the calibrated normal drop");
+        var configured = dev.lazurite.dropz.util.Config.Gameplay.read(document);
+        helper.assertTrue(!configured.enableSneakingThrows() && !configured.doItemCombination() && !configured.doBuoyancy(),
+                "Explicit current settings must survive loading");
+        helper.assertValueEqual(configured.chargeTickInterval(), 5, "Missing fields use current defaults");
+        helper.assertValueEqual(configured.extensions().slowMotionSpeed(), 0.75f, "Current extension settings survive loading");
+        var rules = new dev.lazurite.dropz.network.DropzNetwork.Rules(configured);
+        var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            dev.lazurite.dropz.network.DropzNetwork.Rules.CODEC.encode(buffer, rules);
+            helper.assertValueEqual(dev.lazurite.dropz.network.DropzNetwork.Rules.CODEC.decode(buffer), rules,
+                    "All gameplay rules and extensions round-trip in one payload");
+        } finally {
+            buffer.release();
+        }
 
         var host = dev.lazurite.dropz.util.Config.gameplay();
         var restricted = new dev.lazurite.dropz.util.Config.Gameplay(host.normalDropStrength(), host.enableSneakingThrows(),
                 host.enableChargedThrowing(), host.chargeTickInterval(), host.doItemCombination(), host.doBuoyancy(), false,
-                host.enableEntityInteractions(), host.enableProjectileInteractions());
+                host.enableEntityInteractions(), host.enableProjectileInteractions(), host.specialItemPhysics(),
+                host.itemStatusEffects(), host.projectileInterception(), host.redstoneInteractions(), host.extensions());
         var world = helper.getLevel();
         var player = new net.neoforged.neoforge.common.util.FakePlayer(world,
                 new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "DropzRulesTest"));
         try {
             helper.assertTrue(dev.lazurite.dropz.util.Config.save(restricted), "Could not apply the fixture's host policy");
+            var saved = dev.lazurite.dropz.util.Config.readDocument(dev.lazurite.dropz.util.Config.getPath());
+            helper.assertTrue(saved.size() == 24 && !saved.has("yeetMultiplier"), "Only current settings and effect state are serialized");
+            helper.assertValueEqual(dev.lazurite.dropz.util.Config.Gameplay.read(saved), restricted, "The current config round-trips");
             ServerPickup.setPreference(player, PickupMode.USE);
             var item = spawn(helper, new BlockPos(2, 2, 2), new ItemStack(Items.GRAVEL, 3));
             item.playerTouch(player);

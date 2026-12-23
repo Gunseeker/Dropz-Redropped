@@ -274,7 +274,8 @@ public final class ItemEffectGameTests {
     private static Config.Gameplay rules(Config.Gameplay source, boolean materials, boolean effects) {
         return new Config.Gameplay(source.normalDropStrength(), source.enableSneakingThrows(), source.enableChargedThrowing(),
                 source.chargeTickInterval(), source.doItemCombination(), source.doBuoyancy(), source.allowPersonalPickupModes(),
-                source.enableEntityInteractions(), source.enableProjectileInteractions(), materials, effects);
+                source.enableEntityInteractions(), source.enableProjectileInteractions(), materials, effects,
+                source.projectileInterception(), source.redstoneInteractions(), source.extensions());
     }
 
     private static void splash(MaterialGameTests.Fixture area, BlockPos floor, boolean lingering, MobEffectInstance... effects) {

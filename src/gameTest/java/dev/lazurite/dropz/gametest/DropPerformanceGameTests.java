@@ -67,7 +67,8 @@ public final class DropPerformanceGameTests {
         sequence.thenExecute(() -> {
             Config.save(new Config.Gameplay(config.normalDropStrength(), config.enableSneakingThrows(), config.enableChargedThrowing(),
                     config.chargeTickInterval(), config.doItemCombination(), config.doBuoyancy(), config.allowPersonalPickupModes(),
-                    config.enableEntityInteractions(), config.enableProjectileInteractions(), false, false));
+                    config.enableEntityInteractions(), config.enableProjectileInteractions(), false, false,
+                    config.projectileInterception(), config.redstoneInteractions(), config.extensions()));
             disabled.spawn();
         }).thenIdle(8).thenExecute(disabled::begin).thenExecuteFor(70, disabled::sample)
                 .thenExecute(() -> disabled.finish("both_disabled")).thenExecute(disabled::remove)

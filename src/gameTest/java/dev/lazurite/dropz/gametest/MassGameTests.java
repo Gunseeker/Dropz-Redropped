@@ -31,7 +31,7 @@ public final class MassGameTests {
                 Items.WET_SPONGE, Items.SHIELD, Items.NETHER_BRICK_FENCE, Items.ELYTRA);
         verify(helper, "LIGHT", Items.OAK_PLANKS, Items.STRIPPED_OAK_LOG, Items.LEATHER_CHESTPLATE,
                 Items.OAK_FENCE, Items.OAK_FENCE_GATE, Items.SPONGE, Items.POPPY, Items.PHANTOM_MEMBRANE);
-        verify(helper, "VERY_LIGHT", Items.FEATHER, Items.PAPER, Items.FILLED_MAP, Items.PINK_PETALS);
+        verify(helper, "VERY_LIGHT", Items.FEATHER, Items.PAPER, Items.FILLED_MAP, Items.PINK_PETALS, Items.DRIED_KELP);
         var origin = new BlockPos(1320, 145, -730);
         var area = new MaterialGameTests.Fixture(helper, origin, "variable_mass");
         for (var floor : List.of(origin, origin.east(4))) area.floor(floor, Blocks.STONE);

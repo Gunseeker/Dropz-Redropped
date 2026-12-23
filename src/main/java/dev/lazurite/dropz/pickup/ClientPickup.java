@@ -34,9 +34,6 @@ public final class ClientPickup {
         if (connection.hasChannel(DropzNetwork.PickupPreference.TYPE)) {
             PacketDistributor.sendToServer(new DropzNetwork.PickupPreference(preference));
             sent = preference;
-        } else if (connection.hasChannel(DropzNetwork.LegacyPickupPreference.TYPE)) {
-            PacketDistributor.sendToServer(new DropzNetwork.LegacyPickupPreference(preference.forLegacyServer()));
-            sent = preference;
         }
     }
 
@@ -78,9 +75,6 @@ public final class ClientPickup {
             return;
         }
         var mode = ClientConfig.preferences().pickupMode();
-        if (!connection.hasChannel(DropzNetwork.PickupPreference.TYPE)) {
-            mode = mode.forLegacyServer();
-        }
         if (!mode.allowsUse(player.isShiftKeyDown())) {
             return;
         }

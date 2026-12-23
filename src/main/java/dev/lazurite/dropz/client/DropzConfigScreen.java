@@ -273,11 +273,11 @@ public final class DropzConfigScreen extends Screen {
         allowPersonalPickup = value.allowPersonalPickupModes();
         entityInteractions = value.enableEntityInteractions();
         projectileInteractions = value.enableProjectileInteractions();
-        specialItemPhysics = editGameplay ? value.specialItemPhysics() : DropzNetwork.specialItemPhysics();
-        itemStatusEffects = editGameplay ? value.itemStatusEffects() : DropzNetwork.itemStatusEffects();
-        interception = editGameplay ? value.projectileInterception() : DropzNetwork.projectileInterception();
-        redstone = editGameplay ? value.redstoneInteractions() : DropzNetwork.redstoneInteractions();
-        var extensions = editGameplay || DropzNetwork.serverRules() == null ? value.extensions() : DropzNetwork.extensionRules();
+        specialItemPhysics = value.specialItemPhysics();
+        itemStatusEffects = value.itemStatusEffects();
+        interception = value.projectileInterception();
+        redstone = value.redstoneInteractions();
+        var extensions = value.extensions();
         resetMotion(extensions);
         resetActions(extensions);
     }

@@ -73,14 +73,12 @@ public final class WeaponGameTests {
             for (int i = 0; i < positions.length; i++) positions[i] = items.get(i).getX() - starts[i];
             Dropz.LOGGER.info("DROPZ WEAPON RELEASE (bow draws 8/14/20, spectral 20, thrown trident): launch m/s {}, first observed {}, peak {}, travel {}",
                     Arrays.toString(launch), Arrays.toString(first), Arrays.toString(peak), Arrays.toString(positions));
-            if (!Boolean.getBoolean("dropz.baseline")) {
-                helper.assertTrue(launch[0] < launch[1] && launch[1] < launch[2] && launch[4] < launch[2],
-                        "Vanilla should launch a partial bow or trident slower than a full bow");
-                helper.assertTrue(peak[0] > 2 && peak[0] < peak[1] && peak[1] < peak[2] && peak[4] > peak[2] * 1.05,
-                        "Actual bow impacts should track draw strength and tridents should lead");
-                helper.assertTrue(Math.abs(peak[2] - peak[3]) < 1.8f, "Ordinary and spectral arrow response differed");
-                helper.assertTrue(positions[0] < positions[1] && positions[1] < positions[2], "Actual arrows did not produce ordered travel");
-            }
+            helper.assertTrue(launch[0] < launch[1] && launch[1] < launch[2] && launch[4] < launch[2],
+                    "Vanilla should launch a partial bow or trident slower than a full bow");
+            helper.assertTrue(peak[0] > 2 && peak[0] < peak[1] && peak[1] < peak[2] && peak[4] > peak[2] * 1.05,
+                    "Actual bow impacts should track draw strength and tridents should lead");
+            helper.assertTrue(Math.abs(peak[2] - peak[3]) < 1.8f, "Ordinary and spectral arrow response differed");
+            helper.assertTrue(positions[0] < positions[1] && positions[1] < positions[2], "Actual arrows did not produce ordered travel");
             arrows.forEach(AbstractArrow::discard);
             area.close();
         }).thenSucceed();

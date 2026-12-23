@@ -17,12 +17,11 @@ public record ItemPhysicsMaterial(int properties) {
     public static final int SLIPPERY = 1;
     public static final int BOUNCY = 2;
     public static final int STICKY = 4;
-    public static final int SLOW_FALLING = 8;
-    public static final int FLUTTERING = 16;
-    public static final int SLOW_MOTION = 32;
+    public static final int FLUTTERING = 8;
+    public static final int SLOW_MOTION = 16;
 
     private static final Aerodynamics FLUTTER = new Aerodynamics(0.5f, 0.75f, 0.12f, 0.35f, 3.15f);
-    private static final ItemPhysicsMaterial[] COMBINATIONS = new ItemPhysicsMaterial[64];
+    private static final ItemPhysicsMaterial[] COMBINATIONS = new ItemPhysicsMaterial[32];
     public static final ItemPhysicsMaterial ORDINARY = new ItemPhysicsMaterial(0);
     private static final AtomicInteger REVISION = new AtomicInteger();
     private static final java.util.Map<Holder<Item>, ItemPhysicsMaterial> CACHE = new java.util.concurrent.ConcurrentHashMap<>();
@@ -71,7 +70,6 @@ public record ItemPhysicsMaterial(int properties) {
             body.setRollingFriction(sticky ? 0.25f : 0);
             body.setSpinningFriction(sticky ? 0.18f : 0);
         }
-        body.setDownwardAirResistance(has(SLOW_FALLING) ? 0.95f : 0);
         var aero = has(FLUTTERING) ? FLUTTER : null;
         if (aero != null && body.getAerodynamics() == null) {
             body.advanceAerodynamicPhase((variation & 65535) * (float) (Math.PI * 2 / 65536));
@@ -80,13 +78,11 @@ public record ItemPhysicsMaterial(int properties) {
     }
 
     private enum PropertyTag {
-        SLIDE("slippery", SLIPPERY), BLUE("extra_slippery", SLIPPERY),
-        ELASTIC("bouncy", BOUNCY), OLD_ELASTIC("elastic", BOUNCY),
-        ADHERE("sticky", STICKY), OLD_ADHESIVE("adhesive", STICKY),
-        SLOW("slow_falling", SLOW_FALLING), MEMBRANE("light_membranes", SLOW_FALLING),
-        FLUTTER("fluttering", FLUTTERING), TIME("slow_motion", SLOW_MOTION),
-        PAPER("paper_like", SLOW_FALLING | FLUTTERING), TAG("fluttering_tags", SLOW_FALLING | FLUTTERING),
-        WING("gliding", SLOW_FALLING | FLUTTERING), FEATHER("featherweight", SLOW_FALLING | FLUTTERING);
+        SLIDE("slippery", SLIPPERY),
+        BOUNCE("bouncy", BOUNCY),
+        ADHERE("sticky", STICKY),
+        FLUTTER("fluttering", FLUTTERING),
+        TIME("slow_motion", SLOW_MOTION);
 
         final TagKey<Item> key;
         final int flags;

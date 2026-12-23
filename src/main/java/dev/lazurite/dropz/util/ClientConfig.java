@@ -8,7 +8,6 @@ import java.nio.file.Path;
 
 public final class ClientConfig {
     private static Preferences preferences = Preferences.DEFAULT;
-    private static JsonObject document = new JsonObject();
 
     private ClientConfig() {}
 
@@ -17,7 +16,7 @@ public final class ClientConfig {
     }
 
     public static void read() {
-        document = Config.readDocument(path());
+        var document = Config.readDocument(path());
         var mode = document.get("pickupMode");
         var pickup = mode != null && mode.isJsonPrimitive() && mode.getAsJsonPrimitive().isString()
                 ? PickupMode.fromId(mode.getAsString()) : PickupMode.AUTOMATIC;
@@ -30,14 +29,13 @@ public final class ClientConfig {
     }
 
     public static boolean save(Preferences value) {
-        var next = document.deepCopy();
+        var next = new JsonObject();
         next.addProperty("showChargeIndicator", value.showChargeIndicator());
         next.addProperty("playChargeSounds", value.playChargeSounds());
         next.addProperty("pickupMode", value.pickupMode().id());
         if (!Config.writeDocument(path(), next)) {
             return false;
         }
-        document = next;
         preferences = value;
         return true;
     }

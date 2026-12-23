@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "minecraft:brick"
+    "minecraft:brick",
+    "minecraft:fermented_spider_eye"
   ]
 }

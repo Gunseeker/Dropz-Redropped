@@ -1,13 +1,14 @@
 modLoader = "javafml"
 loaderVersion = "[4,)"
 license = "MIT"
+issueTrackerURL = "https://github.com/Gunseeker/Dropz-Redropped/issues"
 
 [[mods]]
 modId = "dropz"
 version = "${mod_version}"
 displayName = "Dropz: Redropped"
 authors = "Lazurite Team"
-description = "Dropz continuation with physics-based item drops."
+description = "Physical item drops, throws, materials, and interactions for NeoForge."
 logoFile = "icon.png"
 
 [[mixins]]

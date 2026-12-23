@@ -34,14 +34,14 @@ import static dev.lazurite.dropz.physics.ItemPhysicsMaterial.*;
 @PrefixGameTestTemplate(false)
 public final class InteractionGameTests {
     @GameTest(template = "empty", timeoutTicks = 450)
-    public static void composedAndLegacyTagsApplyToExistingBodies(GameTestHelper helper) {
+    public static void canonicalTagsComposeAndUpdateExistingBodies(GameTestHelper helper) {
         var origin = new BlockPos(1050, 145, -620);
         var area = new MaterialGameTests.Fixture(helper, origin, "tag_composition");
         area.floor(origin, Blocks.STONE);
         var stack = new ItemStack(Items.FERMENTED_SPIDER_EYE);
         var profile = ItemPhysicsMaterial.forStack(stack, true);
-        helper.assertValueEqual(profile.properties(), SLIPPERY | BOUNCY | STICKY | SLOW_FALLING | FLUTTERING,
-                "Custom canonical and legacy tags should compose");
+        helper.assertValueEqual(profile.properties(), SLIPPERY | BOUNCY | STICKY | FLUTTERING | SLOW_MOTION,
+                "All five material properties should compose");
         helper.assertValueEqual(ItemPhysicsMaterial.forStack(new ItemStack(Items.BRICK), true).properties(),
                 FLUTTERING, "Fluttering alone should not add slow falling");
         for (var item : List.of(Items.ICE, Items.PACKED_ICE, Items.BLUE_ICE)) {
@@ -50,7 +50,7 @@ public final class InteractionGameTests {
         for (var item : List.of(Items.SLIME_BLOCK, Items.SLIME_BALL)) {
             helper.assertValueEqual(ItemPhysicsMaterial.forStack(new ItemStack(item), true).properties(), BOUNCY, "Slime profile");
         }
-        for (var item : List.of(Items.PAPER, Items.MAP, Items.FILLED_MAP, Items.NAME_TAG, Items.FEATHER, Items.ELYTRA)) {
+        for (var item : List.of(Items.PAPER, Items.MAP, Items.FILLED_MAP, Items.NAME_TAG, Items.FEATHER, Items.DRIED_KELP, Items.ELYTRA)) {
             helper.assertValueEqual(ItemPhysicsMaterial.forStack(new ItemStack(item), true).properties(),
                     FLUTTERING, "Shared light item profile");
         }
@@ -62,10 +62,12 @@ public final class InteractionGameTests {
         var rigidBody = body(item);
         helper.startSequence().thenWaitUntil(() -> {
             helper.assertTrue(rigidBody.isInWorld() && rigidBody.absorbsImpacts() && rigidBody.getFriction() == 4f
-                    && rigidBody.getAerodynamics() != null, "Sticky must take precedence while keeping flutter");
+                    && rigidBody.getAerodynamics() != null && rigidBody.getTimeScale() == 0.5f,
+                    "Sticky must take precedence while keeping flutter and slow motion");
         }).thenExecute(() -> item.setItem(new ItemStack(Items.BOOK))).thenWaitUntil(() ->
                 helper.assertTrue(body(item) == rigidBody && !rigidBody.absorbsImpacts() && rigidBody.getFriction() == 1f
-                        && rigidBody.getAerodynamics() == null, "An ordinary stack should reset physical properties on the same body"))
+                        && rigidBody.getAerodynamics() == null && rigidBody.getTimeScale() == 1,
+                        "An ordinary stack should reset physical properties on the same body"))
                 .thenExecute(area::close).thenSucceed();
     }
 

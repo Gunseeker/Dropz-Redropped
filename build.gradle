@@ -10,15 +10,23 @@ java {
     toolchain.languageVersion = JavaLanguageVersion.of(21)
 }
 
-def rayonArtifacts = providers.gradleProperty('rayonArtifacts').orElse('../Rayon/build/libs')
+def rayonArtifactsOverride = providers.gradleProperty('rayonArtifacts')
+def rayonArtifacts = rayonArtifactsOverride.orElse('../Rayon/build/libs')
+def siblingRayon = file('../Rayon')
+if (!rayonArtifactsOverride.isPresent()) {
+    def provenance = new File(siblingRayon, 'gradle/artifact-provenance.gradle')
+    if (!provenance.isFile()) {
+        throw new GradleException('Check out the matching Rayon source in ../Rayon or pass -PrayonArtifacts=<directory>.')
+    }
+    apply from: provenance
+}
 def rayon = "dev.lazurite:rayon-neoforge:${rayon_version}"
 def bullet = "com.github.stephengold:Libbulletjme:${libbulletjme_version}"
 def compatibilityMods = providers.gradleProperty('compatibilityMods')
-def baselinePackage = providers.gradleProperty('baselinePackage')
 def investigationRun = providers.gradleProperty('perfRun')
 def investigationPackage = providers.gradleProperty('perfPackage')
 def performanceDirectory = file(investigationRun.map { 'run/perf-investigation/' + it }
-        .getOrElse(baselinePackage.isPresent() ? 'run/perf-baseline' : 'run/perf-current'))
+        .getOrElse('run/perf-current'))
 def testDirectory = { String name -> file("run/${compatibilityMods.isPresent() ? 'compat-' : ''}${name}") }
 
 repositories {
@@ -91,7 +99,6 @@ neoForge {
             sourceSet = sourceSets.gameTest
             loadedMods = [mods.dropz_test]
             systemProperty 'neoforge.enabledGameTestNamespaces', investigationRun.isPresent() ? 'dropz_profile' : 'dropz_perf,dropz_weapon'
-            systemProperty 'dropz.baseline', String.valueOf(baselinePackage.isPresent())
             if (investigationRun.isPresent()) {
                 systemProperty 'dropz.perf.order', providers.gradleProperty('perfOrder').getOrElse('0')
                 systemProperty 'dropz.perf.completeSteps', String.valueOf(providers.gradleProperty('perfCompleteSteps').isPresent())
@@ -137,7 +144,7 @@ tasks.named('processResources', ProcessResources) {
 }
 
 tasks.named('processGameTestResources', ProcessResources) {
-    def testedVersion = providers.gradleProperty('perfVersion').getOrElse(baselinePackage.isPresent() ? '1.6.0-alpha' : mod_version)
+    def testedVersion = providers.gradleProperty('perfVersion').getOrElse(mod_version)
     inputs.property('tested_mod_version', testedVersion)
     for (namespace in ['dropz_perf', 'dropz_weapon', 'dropz_profile']) {
         from('src/gameTest/resources/data/dropz_test/structure') { into "data/${namespace}/structure" }
@@ -151,6 +158,28 @@ tasks.named('processCreativeAuditResources', ProcessResources) {
     from('src/gameTest/resources/data/dropz_test/structure') {
         into 'data/creative_audit/structure'
     }
+}
+
+def verifyRayonArtifact = tasks.register('verifyRayonArtifact') {
+    def binary = file(new File(file(rayonArtifacts.get()), "rayon-${rayon_version}.jar"))
+    doLast {
+        if (!binary.isFile()) {
+            throw new GradleException("Build Rayon first. Expected ${binary}")
+        }
+        new java.util.jar.JarFile(binary).withCloseable { jar ->
+            def fingerprint = jar.manifest?.mainAttributes?.getValue('Rayon-Source-SHA256')
+            if (!fingerprint || (!rayonArtifactsOverride.isPresent() && fingerprint != rayonSourceFingerprint(siblingRayon))) {
+                throw new GradleException("Rayon artifact is stale or lacks source provenance. Rebuild the matching Rayon checkout. File: ${binary}")
+            }
+        }
+    }
+}
+
+tasks.named('compileJava') { dependsOn verifyRayonArtifact }
+
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
 }
 
 tasks.named('jar', Jar) {
@@ -178,10 +207,12 @@ tasks.named('runGameTestServer') {
 }
 
 def installPerformanceMod = tasks.register('installPerformanceMod', Copy) {
-    def packaged = investigationPackage.orElse(baselinePackage)
-    from(packaged.isPresent() ? file(packaged.get()) : tasks.named('jar'))
+    from(investigationPackage.isPresent() ? file(investigationPackage.get()) : tasks.named('jar'))
     into new File(performanceDirectory, 'mods')
-    doFirst { removeStalePhysicsJars(destinationDir, packaged.isPresent() ? file(packaged.get()).name : tasks.named('jar').get().archiveFileName.get()) }
+    doFirst {
+        def name = investigationPackage.isPresent() ? file(investigationPackage.get()).name : tasks.named('jar').get().archiveFileName.get()
+        removeStalePhysicsJars(destinationDir, name)
+    }
 }
 tasks.named('runPerformanceServer') {
     dependsOn installPerformanceMod

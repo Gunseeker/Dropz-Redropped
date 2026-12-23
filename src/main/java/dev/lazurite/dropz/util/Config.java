@@ -21,7 +21,6 @@ public final class Config {
 
     private static volatile Gameplay gameplay = Gameplay.DEFAULT;
     private static volatile int itemEffectEpoch;
-    private static JsonObject document = new JsonObject();
 
     private Config() {}
 
@@ -38,20 +37,20 @@ public final class Config {
     }
 
     public static void read() {
-        document = readDocument(getPath());
+        var document = readDocument(getPath());
         gameplay = Gameplay.read(document);
         itemEffectEpoch = (int) readNumber(document, "itemEffectEpoch", 0);
         boolean disabledOffline = !gameplay.itemStatusEffects() && readBoolean(document, "itemEffectsWereEnabled", true);
         if (disabledOffline) {
             itemEffectEpoch++;
         }
-        if (disabledOffline || !Files.exists(getPath()) || !document.isEmpty() && !document.has("enableSneakingThrows")) {
+        if (disabledOffline || !Files.exists(getPath())) {
             save(gameplay);
         }
     }
 
     public static boolean save(Gameplay settings) {
-        var next = document.deepCopy();
+        var next = new JsonObject();
         settings.write(next);
         int epoch = itemEffectEpoch + (gameplay.itemStatusEffects() && !settings.itemStatusEffects() ? 1 : 0);
         next.addProperty("itemEffectEpoch", epoch);
@@ -59,7 +58,6 @@ public final class Config {
         if (!writeDocument(getPath(), next)) {
             return false;
         }
-        document = next;
         itemEffectEpoch = epoch;
         gameplay = settings;
         return true;
@@ -150,38 +148,8 @@ public final class Config {
                            boolean allowPersonalPickupModes, boolean enableEntityInteractions,
                            boolean enableProjectileInteractions, boolean specialItemPhysics, boolean itemStatusEffects,
                            boolean projectileInterception, boolean redstoneInteractions, Extensions extensions) {
-        public static final Gameplay DEFAULT = new Gameplay(1, true, true, 5, true, true, true, true, true, true);
-
-        public Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
-                        int chargeTickInterval, boolean doItemCombination, boolean doBuoyancy, boolean allowPersonalPickupModes,
-                        boolean enableEntityInteractions, boolean enableProjectileInteractions) {
-            this(normalDropStrength, enableSneakingThrows, enableChargedThrowing, chargeTickInterval, doItemCombination,
-                    doBuoyancy, allowPersonalPickupModes, enableEntityInteractions, enableProjectileInteractions, true);
-        }
-
-        public Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
-                        int chargeTickInterval, boolean doItemCombination, boolean doBuoyancy, boolean allowPersonalPickupModes,
-                        boolean enableEntityInteractions, boolean enableProjectileInteractions, boolean specialItemPhysics) {
-            this(normalDropStrength, enableSneakingThrows, enableChargedThrowing, chargeTickInterval, doItemCombination,
-                    doBuoyancy, allowPersonalPickupModes, enableEntityInteractions, enableProjectileInteractions, specialItemPhysics, true);
-        }
-
-        public Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
-                        int chargeTickInterval, boolean doItemCombination, boolean doBuoyancy, boolean allowPersonalPickupModes,
-                        boolean enableEntityInteractions, boolean enableProjectileInteractions, boolean specialItemPhysics, boolean itemStatusEffects) {
-            this(normalDropStrength, enableSneakingThrows, enableChargedThrowing, chargeTickInterval, doItemCombination,
-                    doBuoyancy, allowPersonalPickupModes, enableEntityInteractions, enableProjectileInteractions,
-                    specialItemPhysics, itemStatusEffects, true, true);
-        }
-
-        public Gameplay(float normalDropStrength, boolean enableSneakingThrows, boolean enableChargedThrowing,
-                        int chargeTickInterval, boolean doItemCombination, boolean doBuoyancy, boolean allowPersonalPickupModes,
-                        boolean enableEntityInteractions, boolean enableProjectileInteractions, boolean specialItemPhysics,
-                        boolean itemStatusEffects, boolean projectileInterception, boolean redstoneInteractions) {
-            this(normalDropStrength, enableSneakingThrows, enableChargedThrowing, chargeTickInterval, doItemCombination,
-                    doBuoyancy, allowPersonalPickupModes, enableEntityInteractions, enableProjectileInteractions, specialItemPhysics,
-                    itemStatusEffects, projectileInterception, redstoneInteractions, Extensions.DEFAULT);
-        }
+        public static final Gameplay DEFAULT = new Gameplay(1, true, true, 5, true, true, true, true, true,
+                true, true, true, true, Extensions.DEFAULT);
 
         public Gameplay {
             normalDropStrength = Float.isFinite(normalDropStrength)
@@ -194,9 +162,8 @@ public final class Config {
         }
 
         public static Gameplay read(JsonObject config) {
-            boolean legacySneakEnabled = readNumber(config, "yeetMultiplier", 1) != 0;
             return new Gameplay(readNumber(config, "normalDropStrength", 1),
-                    readBoolean(config, "enableSneakingThrows", legacySneakEnabled),
+                    readBoolean(config, "enableSneakingThrows", true),
                     readBoolean(config, "enableChargedThrowing", true),
                     Math.round(readNumber(config, "chargeTickInterval", 5)),
                     readBoolean(config, "doItemCombination", true),
