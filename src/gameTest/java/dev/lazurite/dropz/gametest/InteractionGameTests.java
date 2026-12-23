@@ -104,6 +104,12 @@ public final class InteractionGameTests {
                             && near.getY() < origin.getY() + 1.28 && far.getY() < origin.getY() + 1.28,
                     "Ordering probes should be settled on the lane, at " + near.position() + " and " + far.position());
         }).thenExecute(() -> {
+            // Cleaning an old host can create loose arrows while this test world loads.
+            level.getEntitiesOfClass(ItemEntity.class, lane, item -> item != near && item != far)
+                    .forEach(ItemEntity::discard);
+        }).thenIdle(2).thenExecute(() -> {
+            level.getEntitiesOfClass(ItemEntity.class, lane, item -> item != near && item != far)
+                    .forEach(ItemEntity::discard);
             launch(level, origin, near, arrow);
         }).thenWaitUntil(() -> {
             var arrows = EmbeddedArrows.get(near);
