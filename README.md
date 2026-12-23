@@ -80,7 +80,7 @@ Slow-motion items share collisions with the rest of the world, so moving support
 
 ## Build
 
-Clone [Rayon](https://github.com/Gunseeker/Rayon/tree/neoforge-1.21.1) and [Dropz: Redropped](https://github.com/Gunseeker/Dropz-Redropped/tree/neoforge-1.21.1) into sibling directories named `Rayon` and `Dropz-Redropped`. Set `JAVA_HOME` to a Java 21 JDK. Dropz resolves `rayon-1.14.0+1.21.1.jar` from Rayon's `build/libs` and checks that it was built from the sibling source. Use `-PrayonArtifacts=/path/to/rayon/build/libs` to select a matching prebuilt artifact explicitly.
+Clone [Rayon](https://github.com/Gunseeker/Rayon/tree/neoforge-1.21.1) and [Dropz: Redropped](https://github.com/Gunseeker/Dropz-Redropped/tree/neoforge-1.21.1) into sibling directories named `Rayon` and `Dropz-Redropped`. Set `JAVA_HOME` to a Java 21 JDK. Dropz resolves `rayon-1.14.0+1.21.1.jar` from Rayon's `build/libs` and checks that it was built from the sibling source. The Rayon source checkpoint for this release is `96a68b5e0cb60a525a873111086401e8403ed897`. Use `-PrayonArtifacts=/path/to/rayon/build/libs` to select a matching prebuilt artifact explicitly.
 
 ```sh
 cd Rayon
